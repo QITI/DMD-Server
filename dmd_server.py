@@ -16,7 +16,12 @@ Requirements:
 """
 
 import argparse
+import functools
 import hashlib
+import inspect
+import itertools
+import logging
+import threading
 import time
 import os
 import ctypes as ct
@@ -57,6 +62,222 @@ try:
     PYSPIN_AVAILABLE = True
 except ImportError:
     PYSPIN_AVAILABLE = False
+
+
+# ==========================================
+# Logging
+# ==========================================
+#
+# Every RPC call from ARTIQ is logged with its full arguments (defaults
+# filled in), its return value and duration. Large arrays (DMD frames,
+# aberration maps) are summarized as shape/dtype/ON-pixel count/md5 so a
+# frame can be matched between compute -> upload -> ALP SeqPut. Every call
+# made to the ALP board is logged as "ALP ->". Logs go to
+# logs/dmd_server_<timestamp>.log (git-ignored) and to the console.
+
+logger = logging.getLogger("dmd_server")
+
+DEFAULT_LOG_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "logs")
+
+# RPC methods polled often; logged at DEBUG so they don't flood the log.
+_QUIET_RPC_METHODS = {"ping", "get_status", "get_frame_counter",
+                      "get_memory_status", "cache_status"}
+
+_rpc_state = threading.local()
+_rpc_counter = itertools.count(1)
+
+
+def setup_logging(log_dir=DEFAULT_LOG_DIR, verbose=False):
+    """Log to logs/dmd_server_<timestamp>.log and the console. Returns the log file path."""
+    os.makedirs(log_dir, exist_ok=True)
+    log_file = os.path.join(
+        log_dir, f"dmd_server_{time.strftime('%Y-%m-%d_%H-%M-%S')}.log"
+    )
+    fmt = logging.Formatter(
+        "%(asctime)s.%(msecs)03d %(levelname)s:%(name)s:%(message)s",
+        datefmt="%Y-%m-%d %H:%M:%S",
+    )
+    file_handler = logging.FileHandler(log_file, encoding="utf-8")
+    file_handler.setFormatter(fmt)
+    console_handler = logging.StreamHandler()
+    console_handler.setFormatter(fmt)
+
+    root = logging.getLogger()
+    root.setLevel(logging.DEBUG if verbose else logging.INFO)
+    root.addHandler(file_handler)
+    root.addHandler(console_handler)
+    return log_file
+
+
+def _array_summary(a):
+    """One-line summary of an array: shape, dtype, ON pixels and md5 for binary frames."""
+    a = np.asarray(a)
+    if a.dtype == bool or a.dtype.kind in "ui":
+        nonzero = int(np.count_nonzero(a))
+        is_binary = a.dtype == bool or set(np.unique(a).tolist()) <= {0, 1, 255}
+        if is_binary:
+            # md5 of the packed ON/OFF bits, so bool and uint8*255 versions of
+            # the same frame produce the same hash.
+            digest = hashlib.md5(np.packbits(a != 0).tobytes()).hexdigest()[:8]
+            pct = 100.0 * nonzero / a.size if a.size else 0.0
+            return (f"array(shape={a.shape}, dtype={a.dtype}, on={nonzero} "
+                    f"({pct:.2f}%), md5={digest})")
+    digest = hashlib.md5(np.ascontiguousarray(a).tobytes()).hexdigest()[:8]
+    if a.dtype.kind in "fc" and a.size:
+        return (f"array(shape={a.shape}, dtype={a.dtype}, "
+                f"min={np.min(np.real(a)):.4g}, max={np.max(np.real(a)):.4g}, md5={digest})")
+    return f"array(shape={a.shape}, dtype={a.dtype}, md5={digest})"
+
+
+def _looks_like_image(v):
+    """True for nested lists that are really 2D frames (e.g. dmd_state sent over RPC)."""
+    try:
+        return len(v) >= 64 and isinstance(v[0], (list, tuple, np.ndarray)) and len(v[0]) >= 64
+    except TypeError:
+        return False
+
+
+def _fmt(v):
+    """Format a value for the log: small values in full, large arrays summarized."""
+    if isinstance(v, np.ndarray):
+        return repr(v.tolist()) if v.size <= 16 else _array_summary(v)
+    if isinstance(v, (list, tuple)):
+        if _looks_like_image(v):
+            return _array_summary(v)
+        inner = ", ".join(_fmt(x) for x in v)
+        if isinstance(v, tuple):
+            return f"({inner},)" if len(v) == 1 else f"({inner})"
+        return f"[{inner}]"
+    if isinstance(v, dict):
+        return "{" + ", ".join(f"{k!r}: {_fmt(x)}" for k, x in v.items()) + "}"
+    if isinstance(v, (float, np.floating)):
+        return f"{float(v):.6g}"
+    flut = getattr(v, "_obj", None)  # ct.byref(tFlutWrite)
+    if flut is not None and hasattr(flut, "FrameNumbers"):
+        n = flut.nSize
+        return (f"byref(tFlutWrite(nOffset={flut.nOffset}, nSize={n}, "
+                f"FrameNumbers={list(flut.FrameNumbers[:n])}))")
+    return repr(v)
+
+
+def _fmt_positions_um(positions):
+    """Positions in micrometres, for per-frame readability."""
+    return "[" + ", ".join(
+        f"({p[0] * 1e6:.3f}, {p[1] * 1e6:.3f})" for p in positions
+    ) + "] um"
+
+
+def _rle(order):
+    """Run-length encode a FLUT order as (start, end, frame) runs."""
+    runs = []
+    for i, f in enumerate(order):
+        if runs and runs[-1][2] == f and runs[-1][1] == i - 1:
+            runs[-1][1] = i
+        else:
+            runs.append([i, i, f])
+    return runs
+
+
+def _rpc_logged(func):
+    """Log an RPC call: arguments (defaults applied), return value, duration, errors.
+
+    Calls made from inside another server method are logged at DEBUG as
+    internal calls, so the INFO log shows exactly what ARTIQ requested.
+    """
+    sig = inspect.signature(func)
+    name = func.__name__
+
+    @functools.wraps(func)
+    def wrapper(self, *args, **kwargs):
+        depth = getattr(_rpc_state, "depth", 0)
+        is_rpc = depth == 0
+        level = logging.DEBUG if (not is_rpc or name in _QUIET_RPC_METHODS) else logging.INFO
+        call_id = next(_rpc_counter)
+        tag = f"RPC #{call_id}" if is_rpc else f"  internal #{call_id}"
+
+        if logger.isEnabledFor(level):
+            try:
+                bound = sig.bind(self, *args, **kwargs)
+                bound.apply_defaults()
+                arg_str = ", ".join(
+                    f"{k}={_fmt(v)}" for k, v in bound.arguments.items() if k != "self"
+                )
+            except TypeError:
+                arg_str = ", ".join([_fmt(a) for a in args] +
+                                    [f"{k}={_fmt(v)}" for k, v in kwargs.items()])
+            logger.log(level, "%s -> %s(%s)", tag, name, arg_str)
+
+        _rpc_state.depth = depth + 1
+        t0 = time.perf_counter()
+        try:
+            ret = func(self, *args, **kwargs)
+        except Exception:
+            dt = (time.perf_counter() - t0) * 1e3
+            logger.exception("%s !! %s raised after %.1f ms", tag, name, dt)
+            raise
+        finally:
+            _rpc_state.depth = depth
+        dt = (time.perf_counter() - t0) * 1e3
+        if logger.isEnabledFor(level):
+            logger.log(level, "%s <- %s = %s  [%.1f ms]", tag, name, _fmt(ret), dt)
+        return ret
+
+    # Keep the real signature so sipyco's method docs still show argument names.
+    wrapper.__signature__ = sig
+    return wrapper
+
+
+def _install_rpc_logging(cls):
+    """Wrap every public method of cls with _rpc_logged."""
+    for attr_name, attr in list(vars(cls).items()):
+        if not attr_name.startswith("_") and inspect.isfunction(attr):
+            setattr(cls, attr_name, _rpc_logged(attr))
+    return cls
+
+
+# Reverse map of ALP control/inquire type codes to names, for readable ALP logs.
+# Only codes >= 2000 are used: control types live there and are unique, while
+# small values (0, 1, ...) are shared by many constants.
+_ALP_TYPE_NAMES = {}
+if ALP_AVAILABLE:
+    import ALP4 as _alp4_module
+    for _n, _v in vars(_alp4_module).items():
+        if _n.startswith("ALP_") and isinstance(_v, int) and _v >= 2000:
+            _ALP_TYPE_NAMES.setdefault(_v, []).append(_n)
+
+_ALP_TYPE_METHODS = {"DevInquire", "SeqInquire", "ProjInquire", "ProjInquireEx",
+                     "DevControl", "DevControlEx", "ProjControl", "ProjControlEx",
+                     "SeqControl"}
+
+
+class _LoggedALP:
+    """Proxy around the ALP4 object that logs every method call sent to the board."""
+
+    def __init__(self, alp):
+        object.__setattr__(self, "_alp_obj", alp)
+
+    def __getattr__(self, name):
+        attr = getattr(self._alp_obj, name)
+        if name.startswith("_") or not callable(attr):
+            return attr
+
+        def call(*args, **kwargs):
+            parts = [_fmt(a) for a in args] + [f"{k}={_fmt(v)}" for k, v in kwargs.items()]
+            if name in _ALP_TYPE_METHODS:
+                # Name the control type and (for Control calls) its value.
+                for i in range(min(len(args), 2)):
+                    if isinstance(args[i], int) and args[i] in _ALP_TYPE_NAMES:
+                        parts[i] = "/".join(_ALP_TYPE_NAMES[args[i]])
+            logger.info("ALP -> %s(%s)", name, ", ".join(parts))
+            ret = attr(*args, **kwargs)
+            if ret is not None:
+                logger.info("ALP <- %s = %s", name, _fmt(ret))
+            return ret
+
+        return call
+
+    def __setattr__(self, name, value):
+        setattr(self._alp_obj, name, value)
 
 
 # ==========================================
@@ -175,6 +396,7 @@ class DMDServer:
         # Internal state
         self._mode = "idle"
         self._n_loaded_frames = 0
+        self._loaded_frame_labels = []
         self._flut_enabled = False
         self._flut_entries = 0
         self._frame_counter = 0
@@ -211,13 +433,14 @@ class DMDServer:
     def _init_hardware(self):
         """Initialize the Vialux ALP board."""
         if not ALP_AVAILABLE:
-            print("WARNING: ALP4lib not available. Running in SIMULATION mode.")
+            logger.warning("ALP4lib not available. Running in SIMULATION mode "
+                           "(no ALP calls will be made).")
             self._resolution = (2560, 1600)
             self._memory_capacity = 16000
             return
 
         try:
-            self._alp = ALP4(version='4.3')
+            self._alp = _LoggedALP(ALP4(version='4.3'))
             self._alp.Initialize()
 
             nx = self._alp.DevInquire(ALP_DEV_DISPLAY_WIDTH)
@@ -225,7 +448,8 @@ class DMDServer:
             self._resolution = (nx, ny)
             self._memory_capacity = self._alp.DevInquire(ALP_AVAIL_MEMORY)
 
-            print(f"ALP board initialized: {nx}x{ny}, {self._memory_capacity} frames available")
+            logger.info("ALP board initialized: %dx%d, %d frames available",
+                        nx, ny, self._memory_capacity)
 
         except Exception as e:
             raise RuntimeError(
@@ -320,10 +544,10 @@ class DMDServer:
                     self._alp.FreeSeq()
                 self._alp.Free()
             except Exception as e:
-                print(f"Shutdown error: {e}")
+                logger.error("Shutdown error: %s", e)
             self._alp = None
         self._mode = "idle"
-        print("DMD server shut down.")
+        logger.info("DMD server shut down.")
 
     # ==========================================
     # Task 3: Static Display
@@ -350,6 +574,7 @@ class DMDServer:
 
         self._mode = "displaying"
         self._n_loaded_frames = 1
+        self._loaded_frame_labels = [_array_summary(dmd_state)]
         return True
 
     def display_number(self, index):
@@ -391,7 +616,7 @@ class DMDServer:
         self._aberration_hash = self._compute_aberration_hash()
         self._cache.clear()
 
-        print(f"Aberration maps loaded. Hash: {self._aberration_hash[:8]}")
+        logger.info("Aberration maps loaded. Hash: %s", self._aberration_hash[:8])
         return True
 
     def set_aberration_maps(self, phi_zeroth, phi_first, phi_second=None):
@@ -431,6 +656,42 @@ class DMDServer:
         return hashlib.md5(b"".join(parts)).hexdigest()[:12]
 
     # ==========================================
+    # OFF State (all mirrors off)
+    # ==========================================
+
+    @staticmethod
+    def _is_off_marker(p):
+        """True if p is the OFF marker (None, None). Accepts list too, since RPC turns tuples into lists."""
+        return (
+            isinstance(p, (list, tuple)) and len(p) == 2
+            and p[0] is None and p[1] is None
+        )
+
+    def _is_off_frame(self, positions):
+        """
+        True if a frame's positions request the OFF state.
+
+        Accepted forms: (None, None) or [(None, None), ...].
+        Mixing (None, None) with real positions in one frame raises ValueError.
+        """
+        if self._is_off_marker(positions):
+            return True
+        if isinstance(positions, (list, tuple)) and len(positions) > 0:
+            n_off = sum(1 for p in positions if self._is_off_marker(p))
+            if n_off == len(positions):
+                return True
+            if n_off > 0:
+                raise ValueError(
+                    "Frame mixes (None, None) OFF marker with real positions: "
+                    f"{positions}. Use (None, None) alone for an OFF frame."
+                )
+        return False
+
+    def _off_state(self):
+        """Return an all-mirrors-off DMD state (Ny x Nx bool zeros)."""
+        return np.zeros((self._resolution[1], self._resolution[0]), dtype=bool)
+
+    # ==========================================
     # Task 5: Hologram Computation
     # ==========================================
 
@@ -451,7 +712,13 @@ class DMDServer:
         Returns
         -------
         dmd_state : list (flattened bool array, serialized for RPC)
+
+        If positions is (None, None) (or [(None, None)]), returns the OFF
+        state with all mirrors off.
         """
+        if self._is_off_frame(positions):
+            return self._off_state().tolist()
+
         if not PYSLM2_AVAILABLE:
             raise RuntimeError("pySLM2 not available. Cannot compute holograms.")
 
@@ -558,6 +825,15 @@ class DMDServer:
         """
         n_frames = len(dmd_states)
 
+        # Remember a short label per loaded frame for FLUT logging.
+        self._loaded_frame_labels = []
+        for s in dmd_states:
+            s = np.asarray(s)
+            label = _array_summary(s)
+            if not np.any(s):
+                label = "OFF " + label
+            self._loaded_frame_labels.append(label)
+
         if self._alp is None:
             self._n_loaded_frames = n_frames
             self._mode = "armed"
@@ -620,6 +896,16 @@ class DMDServer:
                     f"Invalid frame index {idx}. "
                     f"Only {self._n_loaded_frames} frames loaded (0–{self._n_loaded_frames - 1})."
                 )
+
+        # Log the playback order as trigger runs -> frame, so it can be checked
+        # against the frame table logged when the frames were built.
+        logger.info("FLUT playback (%d entries, %d loaded frames):",
+                    len(frame_order), self._n_loaded_frames)
+        for start, end, frame in _rle(frame_order):
+            trig = f"trigger {start}" if start == end else f"triggers {start}-{end}"
+            label = (self._loaded_frame_labels[frame]
+                     if frame < len(self._loaded_frame_labels) else "")
+            logger.info("  %-18s -> frame %3d  %s", trig, frame, label)
 
         if self._alp is None:
             self._flut_enabled = True
@@ -692,31 +978,23 @@ class DMDServer:
     # Task 11: Batch Preparation
     # ==========================================
 
-    def prepare_ion_sequence(self, ion_positions_list, beam_waist=15e-6, method="random", N=2000, r=10):
+    def _build_frames(self, ion_positions_list, beam_waist, method, N, r):
         """
-        Compute and upload holograms for a list of ion position sets.
+        Build one DMD state per entry of ion_positions_list and log a frame table.
 
-        Parameters
-        ----------
-        ion_positions_list : list of lists of (x, y) tuples
-            Each entry is the set of ion positions for one frame.
-        beam_waist : float
-        method : "ifta" or "random"
-
-        Returns
-        -------
-        dict with n_frames, prep_time_seconds, cache_hits, cache_misses
+        Returns (states, sources); sources[i] is "OFF", "cache-hit" or "computed".
         """
-        t_start = time.time()
         states = []
-        cache_hits = 0
-        cache_misses = 0
-
+        sources = []
         for positions in ion_positions_list:
+            if self._is_off_frame(positions):
+                states.append(self._off_state())
+                sources.append("OFF")
+                continue
             cached = self._cache.get(positions, beam_waist, method, self._aberration_hash)
             if cached is not None:
                 states.append(cached)
-                cache_hits += 1
+                sources.append("cache-hit")
             else:
                 # compute_hologram returns a list (for RPC), convert back
                 state_list = self.compute_hologram(
@@ -726,14 +1004,53 @@ class DMDServer:
                     self._resolution[1], self._resolution[0]
                 )
                 states.append(state)
-                cache_misses += 1
+                sources.append("computed")
+
+        logger.info("Frame table (%d frames, beam_waist=%.3g m, method=%s, aberration=%s):",
+                    len(states), beam_waist, method, self._aberration_hash)
+        for i, (positions, state, source) in enumerate(zip(ion_positions_list, states, sources)):
+            if source == "OFF":
+                pos_str = "(None, None) -> all mirrors off"
+            else:
+                pos_str = f"{len(positions)} ion(s) {_fmt_positions_um(positions)}"
+            logger.info("  frame[%3d] %-9s %s  %s", i, source, pos_str, _array_summary(state))
+        return states, sources
+
+    def prepare_ion_sequence(self, ion_positions_list, beam_waist=15e-6, method="random", N=2000, r=10):
+        """
+        Compute and upload holograms for a list of ion position sets.
+
+        Parameters
+        ----------
+        ion_positions_list : list of lists of (x, y) tuples
+            Each entry is the set of ion positions for one frame.
+            An entry of (None, None) (or [(None, None)]) gives an OFF frame
+            with all mirrors off.
+        beam_waist : float
+        method : "ifta" or "random"
+
+        Returns
+        -------
+        dict with n_frames, n_off_frames, prep_time_seconds, cache_hits, cache_misses
+        """
+        t_start = time.time()
+        states = []
+        states, sources = self._build_frames(
+            ion_positions_list, beam_waist, method, N, r
+        )
+        cache_hits = sources.count("cache-hit")
+        cache_misses = sources.count("computed")
+        n_off_frames = sources.count("OFF")
 
         # Upload
         self.upload_sequence(states)
+        logger.info("Sequence armed: %d frames play in upload order, one per trigger.",
+                    len(states))
 
         t_elapsed = time.time() - t_start
         return {
             "n_frames": len(states),
+            "n_off_frames": n_off_frames,
             "prep_time_seconds": round(t_elapsed, 2),
             "cache_hits": cache_hits,
             "cache_misses": cache_misses,
@@ -747,26 +1064,18 @@ class DMDServer:
         Parameters
         ----------
         ion_positions_list : list of unique position sets (frames to upload)
+            An entry of (None, None) (or [(None, None)]) gives an OFF frame
+            with all mirrors off; reference its index in playback_order.
         playback_order : list of int indices into ion_positions_list
         """
         t_start = time.time()
 
         # Compute unique frames
-        states = []
-        cache_hits = 0
-        for positions in ion_positions_list:
-            cached = self._cache.get(positions, beam_waist, method, self._aberration_hash)
-            if cached is not None:
-                states.append(cached)
-                cache_hits += 1
-            else:
-                state_list = self.compute_hologram(
-                    positions, beam_waist=beam_waist, method=method, N=N, r=r
-                )
-                state = np.array(state_list, dtype=bool).reshape(
-                    self._resolution[1], self._resolution[0]
-                )
-                states.append(state)
+        states, sources = self._build_frames(
+            ion_positions_list, beam_waist, method, N, r
+        )
+        cache_hits = sources.count("cache-hit")
+        n_off_frames = sources.count("OFF")
 
         # Upload unique frames
         self.upload_sequence(states)
@@ -777,6 +1086,7 @@ class DMDServer:
         t_elapsed = time.time() - t_start
         return {
             "n_unique_frames": len(states),
+            "n_off_frames": n_off_frames,
             "flut_entries": len(playback_order),
             "prep_time_seconds": round(t_elapsed, 2),
             "cache_hits": cache_hits,
@@ -1030,6 +1340,10 @@ class DMDServer:
         return results
 
 
+# Log every public (RPC) method call.
+_install_rpc_logging(DMDServer)
+
+
 # ==========================================
 # Main Entry Point
 # ==========================================
@@ -1042,19 +1356,27 @@ def get_argparser():
                         help="Bind address (default: 0.0.0.0)")
     parser.add_argument("--simulation", action="store_true",
                         help="Run without hardware (for development)")
+    parser.add_argument("--log-dir", type=str, default=DEFAULT_LOG_DIR,
+                        help="Directory for log files (default: ./logs next to this script, git-ignored)")
+    parser.add_argument("-v", "--verbose", action="store_true",
+                        help="Also log polling calls (ping, get_status, ...) and internal calls")
     return parser
 
 
 def main():
     args = get_argparser().parse_args()
 
-    print("=" * 60)
-    print("  DMD NDSP Server for Bloodstone ARTIQ Control System")
-    print("=" * 60)
-    print(f"  Port:       {args.port}")
-    print(f"  Bind:       {args.bind}")
-    print(f"  Simulation: {args.simulation}")
-    print("=" * 60)
+    log_file = setup_logging(args.log_dir, args.verbose)
+    # sipyco logs every call with raw arguments at DEBUG (whole frames); keep it quiet.
+    logging.getLogger("sipyco").setLevel(logging.INFO)
+
+    logger.info("=" * 60)
+    logger.info("DMD NDSP Server for Bloodstone ARTIQ Control System")
+    logger.info("Log file:   %s", log_file)
+    logger.info("Port:       %d", args.port)
+    logger.info("Bind:       %s", args.bind)
+    logger.info("Simulation: %s", args.simulation)
+    logger.info("=" * 60)
 
     if args.simulation:
         # Force simulation mode
@@ -1064,11 +1386,10 @@ def main():
     server = DMDServer()
 
     info = server.get_device_info()
-    print(f"\n  Hardware:   {'CONNECTED' if info['hardware_connected'] else 'SIMULATION'}")
-    print(f"  Resolution: {info['Nx']}x{info['Ny']}")
-    print(f"  Memory:     {info['memory_capacity_frames']} frames")
-    print(f"\n  Connect with: sipyco_rpctool <host> {args.port} call ping")
-    print()
+    logger.info("Hardware:   %s", "CONNECTED" if info["hardware_connected"] else "SIMULATION")
+    logger.info("Resolution: %dx%d", info["Nx"], info["Ny"])
+    logger.info("Memory:     %d frames", info["memory_capacity_frames"])
+    logger.info("Connect with: sipyco_rpctool <host> %d call ping", args.port)
 
     try:
         simple_server_loop({"dmd": server}, args.bind, args.port)
