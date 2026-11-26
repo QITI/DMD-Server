@@ -218,3 +218,5 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+# DMD server logs (written by dmd_server.py)
+logs/
