@@ -21,7 +21,9 @@ Set-Location $repo
 while ($true) {
     Add-Content -Path $consoleLog -Value "=== $(Get-Date -Format s) starting dmd_server.py (port $Port, bind $Bind) ==="
     # Merge stderr into stdout and append to the console log.
-    & $python $server --port $Port --bind $Bind 2>&1 | ForEach-Object { "$_" } | Add-Content -Path $consoleLog
+    & $python $server --port $Port --bind $Bind 2>&1 | ForEach-Object {
+        if ($_ -is [System.Management.Automation.ErrorRecord]) { $_.Exception.Message } else { "$_" }
+    } | Add-Content -Path $consoleLog
     Add-Content -Path $consoleLog -Value "=== $(Get-Date -Format s) dmd_server.py exited with code $LASTEXITCODE; restarting in $RestartDelaySeconds s ==="
     Start-Sleep -Seconds $RestartDelaySeconds
 }
