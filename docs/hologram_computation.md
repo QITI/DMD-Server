@@ -8,6 +8,7 @@ Repositories:
 - Hologram engine: [QITI/pySLM2-pytorch](https://github.com/QITI/pySLM2-pytorch) (fork of [QITI/pySLM2](https://github.com/QITI/pySLM2))
   - `master` (used by the server): fused IFTA iteration and batched API ("PyTorch optimized" below), commit `df28d13`
   - commit `e29f3f9`: first PyTorch port without optimizations ("PyTorch baseline" below)
+  - commit `44103f1` (`master`): new hologram method `method="gradient"` (Section 5)
 - Server: this repository (`dmd_server.py`)
 
 ## 1. Summary
@@ -30,9 +31,12 @@ Repositories:
 - **Frame compression:** `compute_hologram` now returns frames packed 8 mirrors per byte: 0.008 s instead of
   9.9 s per frame over RPC (Section 4.6).
 - **Cache:** holograms are cached **in memory only** (not on disk). A cache-key bug was fixed (Section 4.5).
-- **Better algorithms:** a gradient-descent prototype (annealed sigmoid, PyTorch autograd) matches IFTA-2000 for
-  5 ions at the same run time, and for 1 ion gives higher fidelity and lower mean crosstalk but a 4x higher
-  worst-case crosstalk at 500 steps (Section 5). Worth further work, not yet a replacement.
+- **Better algorithm:** the new `method="gradient"` in pySLM2 (Section 5) reaches the quality of IFTA-2000 in
+  N = 150 steps (0.17 s, 9.5x faster) for 5 and 10 ions and N = 500 (0.51 s, 3.2x faster) for 1 ion. At N = 500
+  it has 6-13x lower worst-case crosstalk (IX max) and 21-25% more power in the signal window than IFTA-2000.
+  The server does not use it yet.
+- **IFTA target scale:** IFTA itself gets better with its `s` parameter at 1.3 instead of 1 (same run time): for
+  5 ions at N = 2000, IX max 9.6e-5 instead of 1.8e-4 and 16% more power in the window (Section 5).
 
 ## 2. PyTorch migration
 
@@ -269,12 +273,78 @@ Findings:
 - The straight-through refinement of an IFTA result made it worse with these settings (learning rate too large
   for a binary start); not pursued.
 
+### Gradient method in pySLM2 (`method="gradient"`)
+
+The prototype was developed into a library method. Full write-up with every measured variant:
+[`pySLM2-pytorch/benchmarks/results/gradient_method.md`](https://github.com/QITI/pySLM2-pytorch/blob/master/benchmarks/results/gradient_method.md);
+all tables: `gradient_study_report.md` in the same folder.
+
+```python
+dmd.calculate_dmd_state(input_profile, target, method="gradient", signal_window=window, N=500)  # s=1.3 default
+```
+
+What changed compared with the prototype:
+- **Faster steps (3.7 -> 0.99 ms).** The loss depends on the hologram only through the field in the signal window,
+  so its gradient is computed analytically on that small array and mapped back with one adjoint transform (no
+  autograd). The window covers 65 of 1600 rows, so both transforms are one GEMM with the needed rows of the DFT matrix
+  plus a 1D FFT of 65 rows. The Adam update and the next modulated profile are one fused GPU kernel, and the
+  small window-loss kernels run as one CUDA graph. IFTA needs 0.84 ms per iteration.
+- **Target scale s = 1.3.** The optimizer aims at 1.3 times the field of the grey-scale grating. A binary grating
+  sends more light into the first order than a sinusoidal one, so this raises the efficiency and the fidelity.
+  The best value grows with the number of spots (1 ion: 1.3, 5 ions: 1.45, 10 ions: 1.6); 1.3 is safe for all
+  tested cases.
+- **Worst-pixel term.** A 4th-order norm of the crosstalk (error after the best complex scale, as in the IX metric)
+  is added to the squared error with weight 0.1. It lowers IX max by ~10x at a small cost in mean error.
+- **Schedule.** Temperature 1 -> 0.003 and learning rate 0.15 -> 0.05 (geometric). The prototype's final temperature
+  (0.02) left the pattern not binary enough; thresholding then increased the error 5x.
+
+Results (best of 3 runs, wall time of `calculate_dmd_state`):
+
+| ions | method | time [s] | eff in window | fidelity | IX max | IX mean | non-uniformity |
+|---|---|---|---|---|---|---|---|
+| 1 | IFTA N=2000 (TensorFlow) | 8.15 | 0.1192 | 0.99890 | 4.2e-5 | 4.2e-7 | - |
+| 1 | IFTA N=2000 | 1.67 | 0.1191 | 0.99885 | 3.4e-5 | 4.3e-7 | - |
+| 1 | IFTA N=2000, s=1.3 | 1.67 | 0.1241 | 0.99933 | 1.4e-5 | 2.5e-7 | - |
+| 1 | gradient N=200 | 0.22 | 0.1472 | 0.99742 | 1.6e-5 | 9.7e-7 | - |
+| 1 | gradient N=500 | 0.51 | 0.1447 | 0.99910 | 5.4e-6 | 3.4e-7 | - |
+| 1 | gradient N=1000 | 1.01 | 0.1441 | 0.99934 | 2.7e-6 | 2.5e-7 | - |
+| 5 | IFTA N=2000 (TensorFlow) | 8.18 | 0.0799 | 0.99796 | 1.4e-4 | 3.8e-6 | 0.014 |
+| 5 | IFTA N=2000 | 1.67 | 0.0802 | 0.99793 | 1.8e-4 | 3.8e-6 | 0.023 |
+| 5 | IFTA N=2000, s=1.3 | 1.66 | 0.0929 | 0.99868 | 9.6e-5 | 2.4e-6 | 0.014 |
+| 5 | gradient N=200 | 0.22 | 0.1005 | 0.99862 | 4.1e-5 | 2.5e-6 | 0.010 |
+| 5 | gradient N=500 | 0.52 | 0.1000 | 0.99891 | 1.9e-5 | 2.0e-6 | 0.011 |
+| 10 | IFTA N=2000 (TensorFlow) | 8.26 | 0.0737 | 0.99639 | 1.3e-3 | 1.3e-5 | 0.080 |
+| 10 | IFTA N=2000 | 1.68 | 0.0738 | 0.99638 | 1.2e-3 | 1.3e-5 | 0.076 |
+| 10 | IFTA N=2000, s=1.3 | 1.67 | 0.0828 | 0.99766 | 5.3e-4 | 8.4e-6 | 0.045 |
+| 10 | gradient N=200 | 0.23 | 0.0907 | 0.99704 | 1.1e-4 | 1.1e-5 | 0.033 |
+| 10 | gradient N=500 | 0.52 | 0.0911 | 0.99773 | 8.8e-5 | 8.2e-6 | 0.024 |
+
+Fewest gradient steps at which every metric (eff, fidelity, IX max, IX mean, non-uniformity) is at least as good as
+IFTA-2000, and stays so for all larger tested N (100, 150, 200, 300, 500, 1000):
+
+| ions | vs IFTA-2000, s = 1 (1.67 s) | vs IFTA-2000, s = 1.3 (1.67 s) | vs TensorFlow IFTA-2000 (8.2 s) |
+|---|---|---|---|
+| 1 | N = 500, 0.51 s (3.2x faster) | N = 1000, 1.01 s (1.7x) | N = 500 (16x) |
+| 5 | N = 150, 0.17 s (9.6x) | N = 300, 0.33 s (5.1x) | N = 150 (47x) |
+| 10 | N = 150, 0.18 s (9.5x) | N = 300, 0.33 s (5.1x) | N = 150 (47x) |
+
+Caveats:
+- The method is sensitive to float32 rounding: a 0.7% change of the learning rate moved the 1-ion, 200-step
+  fidelity between 0.9951 and 0.9963. Against IFTA with s = 1.3, the 1-ion margins at N = 1000 in fidelity and IX
+  mean are within that noise; IX max (5x lower) and efficiency (+16%) are clear gains.
+- More than 500 steps does not help for 5 and 10 ions.
+- It needs 436 MiB of extra GPU memory per frame (IFTA: 372 MiB). `calculate_dmd_states` computes the frames one
+  after the other.
+- Tried without benefit: Lion optimizer, Adam without momentum, a power penalty, a scaled starting grating,
+  TF32/bf16 in the forward transform (kept float32).
+
 ## 6. Future plans
 1. **Overlap computation and upload** (point 3c, not done yet): compute frame k+1 on the GPU while frame k is
    uploaded to the ALP board over USB. Needs the upload time measured on the real board first.
-2. **Gradient-based holograms**: optimize the crosstalk at the actual ion sites (and the spot uniformity) instead
-   of the full-window field error, add a power term to keep the efficiency, tune the temperature schedule, and
-   write a fused/fast version. The prototype already shows parity with IFTA for 5 ions.
+2. **Use the gradient method in the server**: accept `method="gradient"` in `compute_hologram` /
+   `prepare_ion_sequence` (cache key: N and s), install the new pySLM2 in the server `.venv`, and check the
+   crosstalk on the real setup. Until then, `s = 1.3` for IFTA is a free improvement. An automatic choice of s from
+   the number of spots would add 6-13% efficiency for 5-10 ions (Section 5).
 3. **Secondary-grating optimization in simulation** (double-pass scheme of arXiv:2512.13882) using the same
    PyTorch tools.
 4. **Disk cache** of holograms keyed by positions, waist, method parameters and aberration hash, so a server
@@ -292,6 +362,9 @@ python ifta_study.py run --pyslm2-path <pySLM2-pytorch at e29f3f9> --label "PyTo
 python ifta_study.py run --pyslm2-path <pySLM2-pytorch master>     --label "PyTorch optimized" --out torch_opt.npz --batch
 python ifta_study.py report tf.npz torch_base.npz torch_opt.npz > ifta_study_report.md
 python gradient_prototype.py --pyslm2-path <pySLM2-pytorch master> --out grad.npz
+python gradient_study.py run --pyslm2-path <pySLM2-pytorch master> --out grad_study.npz      # gradient vs IFTA
+python gradient_study.py report grad_study.npz --tf tf.npz > gradient_study_report.md
+python grad_sweep.py <repo> out.jsonl '[{"ions": 5, "steps": 200, "solver": "float", "scale": 1.3}]'  # variants
 python compare_with_tensorflow.py ...   # earlier TF vs PyTorch comparison
 ```
 Server-side checks: `test_dmd_server.py` against `dmd_server.py --simulation` (all tests pass).

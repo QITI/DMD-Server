@@ -529,8 +529,13 @@ The IFTA loop was then optimized with a fused GPU kernel. Measured on the GPU PC
 
 The quality is the same for all three (1, 5 and 10 ions). It improves up to N = 2000 for 1 and 5 ions, so N = 2000
 stays the default; at N = 500 (0.43 s) the worst-case crosstalk in the window is 1.4–3× higher. Batching several frames
-into one GPU call does not help on this GPU. The full study (method, metrics, all tables, gradient-descent
-prototype, future plans) is in [`docs/hologram_computation.md`](docs/hologram_computation.md).
+into one GPU call does not help on this GPU.
+
+pySLM2 now also has a gradient-descent method (`method="gradient"`). It reaches the quality of IFTA N = 2000 in
+0.17 s for 5 and 10 ions and 0.51 s for 1 ion, and at N = 500 (0.52 s) it has 6–13× lower worst-case crosstalk and
+21–25% more power in the signal window. The server does not offer it yet (`method` is "ifta" or "random"). The full
+study (method, metrics, all tables, gradient method, future plans) is in
+[`docs/hologram_computation.md`](docs/hologram_computation.md).
 
 ---
 
