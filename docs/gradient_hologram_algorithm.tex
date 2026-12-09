@@ -1,0 +1,1082 @@
+% =====================================================================================================
+%  Gradient-descent holograms for a binary DMD: a self-contained introduction
+%
+%  Compiles with pdfLaTeX, XeLaTeX or LuaLaTeX (Overleaf: any compiler). All figures are TikZ/pgfplots.
+%  Implementation: pySLM2-pytorch, pySLM2/_lib.py, _calculate_dmd_grating_gradient (method="gradient").
+% =====================================================================================================
+\documentclass[11pt]{article}
+\usepackage[a4paper,margin=2.3cm]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{parskip}
+\usepackage{microtype}
+\usepackage{amsmath,amssymb,amsthm}
+\usepackage{bm}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{array}
+\usepackage{xcolor}
+\usepackage{float}
+\usepackage{caption}
+\usepackage{enumitem}
+\usepackage{algorithm}
+\usepackage{algpseudocode}
+\usepackage{tikz}
+\usepackage{pgfplots}
+\usepgfplotslibrary{groupplots}
+\pgfplotsset{compat=1.17}
+\usetikzlibrary{positioning,arrows.meta,shapes.geometric,calc,fit,backgrounds,
+                decorations.pathreplacing,patterns}
+\usepackage[hidelinks]{hyperref}
+
+\makeatletter
+\renewcommand{\fps@figure}{H}
+\makeatother
+\setlist{itemsep=2pt,topsep=3pt}
+\setlength{\emergencystretch}{3em}
+\captionsetup{font=small,labelfont=bf}
+
+% ---- palette and styles
+\definecolor{cHost}{RGB}{225,238,255}
+\definecolor{cGPU}{RGB}{224,247,233}
+\definecolor{cHW}{RGB}{255,240,222}
+\definecolor{cAccent}{RGB}{40,90,160}
+\definecolor{cWarn}{RGB}{190,60,60}
+\definecolor{cGood}{RGB}{40,140,70}
+\definecolor{cMirror}{RGB}{120,120,130}
+\definecolor{cIFTA}{RGB}{200,80,40}
+\definecolor{cIFTAb}{RGB}{230,160,60}
+\definecolor{cGrad}{RGB}{30,110,190}
+\tikzset{
+  box/.style ={draw,rounded corners=2pt,align=center,inner sep=4pt,font=\small,minimum height=8mm},
+  arr/.style ={-{Latex[length=2.4mm]},thick},
+  lbl/.style ={font=\scriptsize,fill=white,inner sep=1.5pt},
+  note/.style={font=\footnotesize\itshape,text=black!65,align=left},
+}
+
+% ---- notation
+\newcommand{\IX}{\mathrm{IX}}
+\newcommand{\F}{\mathcal{F}}
+\newcommand{\Fi}{\mathcal{F}^{-1}}
+\newcommand{\M}{\mathcal{M}}
+\newcommand{\RE}{\operatorname{Re}}
+\newcommand{\IM}{\operatorname{Im}}
+\newcommand{\sig}{\sigma}
+\newcommand{\avg}[1]{\left\langle #1 \right\rangle_W}
+
+\newtheorem*{keyidea}{Key idea}
+
+\title{\textbf{Gradient-Descent Holograms for a Binary DMD}\\[4pt]
+\large A self-contained introduction to the \texttt{method="gradient"} algorithm in pySLM2}
+\author{Bloodstone Processor --- QITI Lab, University of Waterloo\\[2pt]
+\small This work was done with the help of Claude, an AI assistant.}
+\date{December 2026}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+\noindent
+A digital micromirror device (DMD) shapes laser light with millions of mirrors that are either on or off. To
+address single trapped ions, we write a binary \emph{hologram} on the DMD whose diffracted light forms
+precisely shaped spots at the ions, with as little stray light (crosstalk) as possible on their neighbours.
+Finding the best binary pattern is a hard combinatorial problem: there are $2^{4\,096\,000}$ possible patterns.
+This document explains, from the beginning, a new way to solve it. The binary pattern is relaxed into a smooth
+one, a loss function that measures exactly the quantities we care about is written down, and the pattern is
+improved by gradient descent while it is gradually forced back to binary. We first introduce the DMD, Fourier
+holography and the binarization problem, then derive every part of the algorithm (forward model, relaxation,
+loss, gradient, optimizer, schedules), explain how it is made fast on a GPU, and finally compare it with the
+Iterative Fourier Transform Algorithm (IFTA) that we used so far. In simulation it reaches the quality of
+IFTA with 2000 iterations in 150--500 steps (0.17--0.5\,s instead of 1.7\,s), and at 500 steps it lowers the
+worst-pixel crosstalk by $6$--$13\times$ while putting 21--25\% more light into the target region.
+\end{abstract}
+
+\tableofcontents
+\newpage
+
+%=====================================================================================================
+\section{How to read this document}
+%=====================================================================================================
+\begin{itemize}
+\item \textbf{Sections~\ref{sec:dmd}--\ref{sec:metrics}} are background: what a DMD is, how a lens turns a
+  pattern on the DMD into a light distribution at the ions, how a grating encodes amplitude and phase, why
+  binarization is the core difficulty, and how hologram quality is measured. Readers who know Fourier
+  holography can skim them.
+\item \textbf{Section~\ref{sec:ifta}} summarizes IFTA, the reference algorithm.
+\item \textbf{Sections~\ref{sec:overview}--\ref{sec:algorithm}} are the heart of the document: the gradient
+  method, derived step by step, ending with the complete algorithm (Algorithm~\ref{alg:gradient}).
+\item \textbf{Section~\ref{sec:fast}} explains how one step is computed in about 1\,ms on a GPU.
+\item \textbf{Sections~\ref{sec:results}--\ref{sec:tuning}} give the measured results, the trade-offs against
+  IFTA, and practical advice for choosing the parameters.
+\item A notation table is in Appendix~\ref{app:notation}.
+\end{itemize}
+All numbers come from simulations of our setup: DLP9000 DMD ($2560\times1600$ mirrors, pitch
+$\Delta=7.56\,\mu$m), wavelength $\lambda=369$\,nm, lens focal length $f=250$\,mm, grating period of 4 pixels
+at $-45^\circ$, Gaussian spots of $15\,\mu$m waist, $50\,\mu$m apart, and a fixed, smooth aberration phase map.
+
+%=====================================================================================================
+\part*{Part I --- Background}
+\addcontentsline{toc}{part}{Part I --- Background}
+%=====================================================================================================
+
+\section{The digital micromirror device}\label{sec:dmd}
+
+A DMD is a chip covered with a grid of tiny aluminium mirrors. Ours has $N_x\times N_y = 2560\times1600$ mirrors
+with a pitch of $\Delta = 7.56\,\mu$m. Each mirror tilts by $+12^\circ$ (\emph{on}) or $-12^\circ$ (\emph{off})
+about its diagonal. Light hitting an \emph{on} mirror is sent into the optical system; light hitting an
+\emph{off} mirror is sent to a beam dump. For the optics behind the DMD, each mirror therefore multiplies the
+incoming field by 1 or 0:
+\begin{equation}
+  E_{\text{reflected}}(\mathbf r_j) = h_j\,E_{\text{in}}(\mathbf r_j),\qquad h_j\in\{0,1\},
+\end{equation}
+where $j$ labels the mirror at position $\mathbf r_j$. The pattern $h=(h_j)$ is the \emph{DMD state} or
+\emph{hologram}. It can be changed thousands of times per second, which is why a DMD is attractive for
+reconfigurable ion addressing. Its limitation is that it can only switch mirrors on and off. It cannot dim a
+mirror or delay the light it reflects. Everything else, including phase control, has to come from the
+\emph{arrangement} of on and off mirrors.
+
+\begin{figure}
+\centering
+\begin{tikzpicture}[x=1mm,y=1mm]
+\begin{scope}
+\draw[thick] (0,0) rectangle (46,29);
+\foreach \x in {2.3,6.9,...,43}{\foreach \y in {2.3,6.9,...,27}{
+  \fill[cMirror] (\x-1,\y-1) rectangle (\x+1,\y+1);}}
+\node[font=\scriptsize] at (23,-4){$2560\times1600$ mirrors, pitch 7.56\,$\mu$m};
+\node[font=\bfseries\scriptsize] at (23,33){Top view};
+\end{scope}
+\begin{scope}[xshift=66mm]
+\node[font=\bfseries\scriptsize] at (18,33){Side view (one mirror)};
+\draw[dashed] (0,14)--(36,14);
+\node[font=\scriptsize,anchor=east] at (0,14){flat};
+\draw[very thick,cGood] (2,10) -- (16,19);
+\node[font=\scriptsize,cGood,anchor=west] at (17,20){on: $+12^\circ$, $h_j=1$};
+\draw[very thick,cWarn] (2,10) -- (16,1);
+\node[font=\scriptsize,cWarn,anchor=west] at (17,1){off: $-12^\circ$, $h_j=0$};
+\draw[arr] (34,26) -- (9,14.5);
+\node[font=\scriptsize,anchor=west] at (34,26){incident light};
+\end{scope}
+\end{tikzpicture}
+\caption{A DMD is a dense array of mirrors (left). Each one tilts to one of two angles (right), so it either
+passes the light on ($h_j=1$) or discards it ($h_j=0$).}
+\end{figure}
+
+\section{Fourier holography}\label{sec:fourier}
+
+\subsection{A lens performs a Fourier transform}
+Put the DMD in the front focal plane of a lens with focal length $f$ and look at the back focal plane. Every
+point of the back focal plane collects light that left the DMD in one particular direction. A pattern on the
+DMD that oscillates with spatial frequency $\mathbf k$ sends light into one direction, and therefore to one
+point $\mathbf x = \lambda f\,\mathbf k$. In the paraxial approximation (here all angles are below
+$1.5^\circ$) the field in the back focal plane is the Fourier transform of the field leaving the DMD:
+\begin{equation}
+  E_{\text{IP}}(\mathbf x) \propto \iint E_{\text{FP}}(\bm\xi)\,
+  \exp\!\Big[-\frac{2\pi i}{\lambda f}\,\mathbf x\cdot\bm\xi\Big]\,d^2\xi .
+\end{equation}
+Following the usual convention, the DMD plane is called the \emph{Fourier plane} (FP) and the plane of the ions
+the \emph{image plane} (IP), even though, strictly speaking, the lens Fourier-transforms rather than images.
+
+\begin{figure}
+\centering
+\begin{tikzpicture}[x=1mm,y=1mm]
+\draw[thick,fill=cHW] (0,-14) rectangle (6,14);
+\node[align=center,font=\scriptsize] at (3,-19){Fourier plane\\(DMD)};
+\draw[thick,fill=cHost] (48,-16) .. controls (54,-6) and (54,6) .. (48,16)
+   .. controls (42,6) and (42,-6) .. (48,-16);
+\node[font=\scriptsize] at (48,-20){lens $f$};
+\draw[thick,fill=cGPU] (90,-14) rectangle (96,14);
+\node[align=center,font=\scriptsize] at (93,-19){image plane\\(ions)};
+\foreach \y in {-10,-5,0,5,10}{\draw[cAccent] (6,\y) -- (48,\y+0.0) -- (93,6);}
+\foreach \y in {-10,-5,0,5,10}{\draw[cWarn,dashed] (6,\y) -- (48,\y) -- (93,-6);}
+\node[font=\scriptsize,cAccent,anchor=west] at (97,6){direction 1 $\to$ point 1};
+\node[font=\scriptsize,cWarn,anchor=west] at (97,-6){direction 2 $\to$ point 2};
+\draw[decorate,decoration={brace,amplitude=4pt}] (6,-24) -- (48,-24) node[midway,below=4pt,font=\scriptsize]{$f$};
+\draw[decorate,decoration={brace,amplitude=4pt}] (48,-24) -- (90,-24) node[midway,below=4pt,font=\scriptsize]{$f$};
+\end{tikzpicture}
+\caption{All light that leaves the DMD in the same direction meets at the same point of the image plane. A
+lens therefore maps spatial frequencies on the DMD to positions at the ions: the image-plane field is the
+Fourier transform of the DMD field.}
+\end{figure}
+
+\subsection{The discrete version}
+Because the DMD is a grid of pixels, the transform becomes a two-dimensional discrete Fourier transform (DFT),
+computed with the fast Fourier transform (FFT). Writing $A$ for the field of the illuminating beam at the DMD
+(amplitude \emph{and} the phase errors, the aberrations, of everything in the beam path), the field at the ions
+is
+\begin{equation}\label{eq:forward-full}
+  g = \Fi\{A\odot h\},
+\end{equation}
+where $\odot$ is element-wise multiplication. The image-plane grid has the same number of points as the DMD,
+with spacing $\lambda f/(N_x\Delta) = 4.77\,\mu$m along $x$ and $\lambda f/(N_y\Delta) = 7.63\,\mu$m along $y$.
+The two most important facts for this document are:
+\begin{itemize}
+\item \textbf{The map from $h$ to $g$ is linear.} Doubling a mirror's contribution doubles its share of the
+  field. This makes the gradient of any loss easy to compute (Section~\ref{sec:gradient}).
+\item \textbf{Every mirror contributes to every image-plane point.} Flipping a single mirror changes the field
+  everywhere by a tiny amount. A good hologram is therefore a collective property of millions of mirrors.
+\end{itemize}
+
+\section{Encoding amplitude and phase with a grating}\label{sec:grating}
+
+\subsection{The carrier grating}
+A mirror can only be on or off, but the target at the ions is a complex field $T(\mathbf x)$ with both
+amplitude and phase. The classic trick, due to Lee~\cite{lee1978}, is a \emph{carrier grating}. A periodic
+stripe pattern with period $p$ pixels splits the light into diffraction orders. The $\pm1$ orders appear at
+$\pm\mathbf x_0$ with $|\mathbf x_0|=\lambda f/(p\Delta)$ ($3.05$\,mm for $p=4$). Light that is not diffracted
+(the zeroth order) stays at the centre and is blocked. Modulating the grating encodes the target:
+\begin{itemize}
+\item \textbf{Shifting} the stripes sideways by a fraction of a period shifts the \emph{phase} of the
+  first-order light by the same fraction of $2\pi$.
+\item Making the stripes \textbf{thinner or thicker} (changing the duty cycle) changes the \emph{amplitude} of
+  the first-order light.
+\end{itemize}
+
+\begin{figure}
+\centering
+\begin{tikzpicture}[x=1mm,y=1mm]
+\draw[thick] (0,-12) rectangle (14,12);
+\foreach \y in {-11,-8,...,11}{\fill[black] (0,\y) rectangle (14,\y+1.5);}
+\node[font=\scriptsize,align=center] at (7,-17){DMD grating\\(period $p$)};
+\draw[thick,fill=cHost] (40,-12) .. controls (45,-4) and (45,4) .. (40,12)
+  .. controls (35,4) and (35,-4) .. (40,-12);
+\node[font=\scriptsize] at (40,-15){lens};
+\draw[thick] (86,-14) rectangle (90,14);
+\fill[cGood] (88,7) circle (1.6);   \node[font=\scriptsize,cGood,anchor=west] at (91,7){first order: target field, aberrations cancelled};
+\fill[black!50] (88,0) circle (1.6); \node[font=\scriptsize,anchor=west] at (91,0){zeroth order (blocked)};
+\fill[cWarn] (88,-7) circle (1.6);   \node[font=\scriptsize,cWarn,anchor=west] at (91,-7){other first order (blocked)};
+\draw[cAccent] (14,0) -- (40,0) -- (88,7);
+\draw[cAccent] (14,0) -- (40,0) -- (88,0);
+\draw[cAccent] (14,0) -- (40,0) -- (88,-7);
+\end{tikzpicture}
+\caption{A grating splits the light into diffraction orders. One first order carries the target field; the
+other orders are blocked.}
+\end{figure}
+
+\subsection{The ideal (grey-scale) grating}
+Let $\F\{T\}$ be the target field transformed back to the DMD plane, and $A=|A|e^{i\phi_{\text{in}}}$ the
+input beam. pySLM2 computes the normalized amplitude and phase
+\begin{equation}
+  a(\bm\xi) = \frac{|\F\{T\}(\bm\xi)|/|A(\bm\xi)|}{\max_{\bm\xi}\big(|\F\{T\}|/|A|\big)}\in[0,1],\qquad
+  \Delta\phi(\bm\xi) = \phi_{\text{out}}(\bm\xi)-\phi_{\text{in}}(\bm\xi),
+\end{equation}
+where $\phi_{\text{out}}=\arg\F\{T\}$, and from them the \emph{ideal grating}
+\begin{equation}\label{eq:ideal}
+  h_{\text{id}}(\bm\xi) = a(\bm\xi)\,\Big[\tfrac12\cos\!\big(\mathbf k_g\cdot\bm\xi \mp \Delta\phi(\bm\xi)\big)
+  +\tfrac12\Big]\in[0,1],
+\end{equation}
+with carrier wave vector $\mathbf k_g = (2\pi/p\Delta)(\cos\vartheta,\sin\vartheta)$ and $\vartheta=-\pi/4$.
+The sign selects which first order is clean (we use the negative order). Writing
+$\cos u = (e^{iu}+e^{-iu})/2$ shows what Eq.~\eqref{eq:ideal} does:
+\begin{equation}
+  A\,h_{\text{id}} = \underbrace{\tfrac12 a A}_{\text{zeroth order}}
+  + \underbrace{\tfrac14 a|A|\,e^{i\phi_{\text{out}}}\,e^{\pm i\mathbf k_g\cdot\bm\xi}}_{\text{clean first order}}
+  + \underbrace{\tfrac14 a|A|\,e^{2i\phi_{\text{in}}-i\phi_{\text{out}}}\,e^{\mp i\mathbf k_g\cdot\bm\xi}}_{\text{other first order}} .
+\end{equation}
+In the clean first order the input phase $\phi_{\text{in}}$ cancels. The aberrations of the beam path are
+corrected, and the light at $\mathbf x_0$ is proportional to the target $T$. We call the image-plane field of
+the ideal grating
+\begin{equation}
+  P = \Fi\{A\odot h_{\text{id}}\}\quad\text{(restricted to the target region)}.
+\end{equation}
+$P$ is the best we could do with a \emph{grey-scale} device. The task of every binarization algorithm is to
+reproduce $P$ with a \emph{binary} $h$.
+
+\subsection{How much light a binary grating can deliver}\label{sec:binary-efficiency}
+A useful fact, used in Section~\ref{sec:loss}, compares binary and grey gratings. The grey grating of
+Eq.~\eqref{eq:ideal} with full amplitude ($a=1$) has first-order amplitude $1/4$. A binary grating with duty
+cycle $d$ (fraction of each period that is on) has Fourier coefficient
+\begin{equation}
+  c_1(d) = \frac{\sin(\pi d)}{\pi}, \qquad c_1(1/2)=\frac1\pi\approx0.318 .
+\end{equation}
+At 50\% duty cycle the binary grating therefore delivers $4/\pi\approx1.27$ times the amplitude of the strongest
+grey grating, and a target with local amplitude $a$ can locally be scaled up to $4/(\pi a)$. Where $a<1$ (most
+of the hologram), there is even more room. This is why asking the binary hologram for \emph{more} light than
+the grey one turns out to help (Section~\ref{sec:loss}).
+
+\section{The binarization problem}\label{sec:binarization}
+
+\subsection{Why simply rounding fails}
+The obvious approach is to round: $h=[h_{\text{id}}>1/2]$. With a period of only 4 pixels, each period can
+only have 0--4 mirrors on. Rounding throws away the amplitude information (all duty cycles collapse to about
+50\%) and introduces large, structured errors: higher harmonics, sidebands and a ``noise'' field spread over the
+image plane. Another classic approach randomizes the threshold; it turns structured errors into a smooth noise
+floor, typically $10^{-3}$ of the peak intensity. That is not enough for ion addressing, where the light on
+a neighbouring ion should be below $10^{-4}$ or $10^{-5}$ of the light on the addressed ion.
+
+\subsection{The signal window: where we care and where we don't}
+The key freedom is that we only care about the light near the ions. We define a \emph{signal window} $W$
+around the first-order spot ($2000\times500\,\mu$m, which is $420\times65$ image-plane pixels). Inside $W$ the
+field must match $P$. Outside $W$ the light is blocked or harmless, so the binarization error can be pushed
+there. A good binary hologram is one whose \emph{error has been moved out of the window}. This is called noise
+shaping or error diffusion.
+
+\begin{figure}
+\centering
+\begin{tikzpicture}[x=1mm,y=1mm]
+\draw[thick,fill=black!3] (0,0) rectangle (100,62);
+\node[font=\scriptsize,anchor=north west] at (1,61){image plane, $2560\times1600$ points ($12.2\times12.2$\,mm)};
+\fill[black!50] (50,31) circle (1.6); \node[font=\scriptsize,anchor=west] at (52,31){zeroth order (blocked)};
+\draw[thick,cGood,fill=cGood!12,rotate around={0:(30,45)}] (14,41) rectangle (46,49);
+\foreach \i in {-2,...,2}{\fill[cGood] (30+\i*3,45) circle (0.8);}
+\node[font=\scriptsize,cGood,align=center,anchor=north] at (30,40){signal window $W$\\$2000\times500\,\mu$m ($420\times65$ pts)};
+\fill[cWarn!60] (70,17) circle (1.6); \node[font=\scriptsize,cWarn,anchor=west] at (72,17){other first order};
+\foreach \p in {(8,8),(20,20),(60,52),(85,40),(90,8),(40,12),(75,55),(10,30),(65,30),(25,55)}{
+   \fill[cAccent!50] \p circle (0.6);}
+\node[font=\scriptsize,cAccent,align=left,anchor=west] at (2,4){binarization noise: allowed outside $W$};
+\end{tikzpicture}
+\caption{Image plane. The target spots (green) lie in the first order. Inside the signal window the field must
+match the ideal field $P$; outside, binarization errors are tolerated.}
+\end{figure}
+
+\section{How hologram quality is measured}\label{sec:metrics}
+All comparisons use the same float64 metrics, computed from the binary hologram's image-plane field $g$ and the
+ideal field $P$, inside the window $W$. Since an overall brightness and phase factor does not matter, the field
+is first compared with the best-matching multiple of $P$:
+\begin{equation}
+  c = \frac{\langle P, g\rangle}{\langle P, P\rangle},\qquad \langle u,v\rangle = \sum_{\mathbf x\in W}\bar u(\mathbf x)\,v(\mathbf x).
+\end{equation}
+\begin{description}[style=nextline,leftmargin=1.2cm]
+\item[Fidelity] $\displaystyle \frac{|\langle P,g\rangle|^2}{\langle P,P\rangle\langle g,g\rangle}$. Equal to 1
+  when the shape is exact.
+\item[IX max and IX mean] the error intensity relative to the peak,
+  $\displaystyle \IX(\mathbf x)=\frac{|g(\mathbf x)-cP(\mathbf x)|^2}{\max_W|cP|^2}$, maximised or averaged over
+  $W$. IX max is the worst pixel. It approximates the relative intensity crosstalk that a neighbouring ion could
+  see, and is the most important number.
+\item[Efficiency (eff)] the fraction of all image-plane light that lands inside $W$.
+\item[Spot non-uniformity] for several ions, $(\max-\min)/\text{mean}$ of the spot intensities, each relative to
+  the same spot of the ideal field.
+\end{description}
+
+\section{IFTA, the reference algorithm}\label{sec:ifta}
+The algorithm used so far is the high-precision IFTA of Shih \emph{et al.}~\cite{shih2021}, in the tradition of
+Gerchberg--Saxton~\cite{gs1972} and Wyrowski~\cite{wyrowski1989}. Starting from $h=h_{\text{id}}$, it repeats $N$
+times:
+\begin{enumerate}
+\item \textbf{Partially binarize}: values below $\ell_i$ become 0, values above $1-\ell_i$ become 1, with
+  $\ell_i=(i+1)/(2N)$ growing every round, so that after $N$ rounds the pattern is fully binary.
+\item \textbf{Propagate} to the image plane: $g=\Fi\{A\odot h\}$.
+\item \textbf{Correct} inside the window: replace $g$ by $P$ for $\mathbf x\in W$ and keep it outside.
+\item \textbf{Propagate back}: $h=\RE(\F\{g\}/A)$.
+\end{enumerate}
+
+\begin{figure}
+\centering
+\begin{tikzpicture}[node distance=6mm and 10mm]
+\node[box,fill=cHost] (bin) {binarize with\\threshold window $[\ell_i,1-\ell_i]$};
+\node[box,fill=cGPU,right=of bin] (ifft) {$g=\Fi\{A h\}$};
+\node[box,fill=cGPU,below=of ifft] (corr) {in $W$: $g\leftarrow P$\\outside: keep};
+\node[box,fill=cGPU,left=of corr] (fft) {$h\leftarrow\RE(\F\{g\}/A)$};
+\draw[arr] (bin) -- (ifft); \draw[arr] (ifft) -- (corr); \draw[arr] (corr) -- (fft);
+\draw[arr] (fft) -- node[lbl,left]{$i{+}1$} (bin);
+\end{tikzpicture}
+\caption{One IFTA round: two full FFTs and an element-wise binarization (0.84\,ms on our GPU).}
+\end{figure}
+
+IFTA is simple and robust, but:
+\begin{itemize}
+\item it never measures how wrong the pattern is; it only alternates between ``binary'' and ``right inside the
+  window'';
+\item it has no notion of a \emph{worst} pixel, so it cannot specifically fight the largest crosstalk;
+\item its binarization schedule is tied to $N$, so it cannot be stopped early, and quality improves slowly
+  (Table~\ref{tab:ifta-n}).
+\end{itemize}
+
+\begin{table}[H]
+\centering\small
+\caption{IFTA quality and time versus the number of rounds $N$ (5 ions).}\label{tab:ifta-n}
+\begin{tabular}{@{}rrrrr@{}}
+\toprule
+$N$ & time [s] & fidelity & IX max & IX mean\\
+\midrule
+200 & 0.19 & 0.99358 & $2.0\times10^{-3}$ & $1.2\times10^{-5}$\\
+500 & 0.43 & 0.99638 & $5.5\times10^{-4}$ & $6.7\times10^{-6}$\\
+1000 & 0.85 & 0.99735 & $2.5\times10^{-4}$ & $4.9\times10^{-6}$\\
+2000 & 1.67 & 0.99793 & $1.8\times10^{-4}$ & $3.8\times10^{-6}$\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+%=====================================================================================================
+\part*{Part II --- The gradient method}
+\addcontentsline{toc}{part}{Part II --- The gradient method}
+%=====================================================================================================
+
+\section{Overview: holography as optimization}\label{sec:overview}
+
+\begin{keyidea}
+Write down a number $L(h)$ that measures exactly how bad a hologram is, then change the hologram in the
+direction that makes $L$ smaller, over and over. Because $h$ must be binary and a binary variable has no useful
+derivative, let each mirror temporarily take grey values through a smooth function whose ``temperature'' is
+slowly lowered until every mirror is fully on or off.
+\end{keyidea}
+
+The method has four ingredients, each explained in its own section:
+\begin{enumerate}
+\item a \textbf{forward model} that computes the field in the window from a (possibly grey) hologram
+  (Section~\ref{sec:forward});
+\item a \textbf{relaxation} $h=\sig(\theta/T)$ that turns the binary problem into a smooth one, with a
+  temperature $T$ that is lowered during the run (Section~\ref{sec:relax});
+\item a \textbf{loss} $L$ that combines the field error and the worst-pixel crosstalk
+  (Section~\ref{sec:loss});
+\item the \textbf{gradient} $\partial L/\partial\theta$, computed exactly with two transforms
+  (Section~\ref{sec:gradient}), and an \textbf{optimizer} (Adam) that turns gradients into updates
+  (Section~\ref{sec:optimizer}).
+\end{enumerate}
+
+\begin{figure}
+\centering
+\begin{tikzpicture}[node distance=6mm and 8mm]
+\node[box,fill=cHost] (in) {input beam $A$, target spots, signal window $W$};
+\node[box,fill=cHost,below=of in] (ideal) {ideal grating $h_{\text{id}}$ (Eq.~\ref{eq:ideal}),\quad target field $sP$};
+\node[box,fill=cHost,below=of ideal] (init) {start: $\theta=\operatorname{logit}(h_{\text{id}})$,\quad $T=T_0$};
+\node[box,fill=cGPU,below=10mm of init] (fwd) {\textbf{1. forward}\\$h=\sig(\theta/T)$, $g=\M(A\odot h)$};
+\node[box,fill=cGPU,right=of fwd] (lg) {\textbf{2. loss gradient}\\in the window: $E=2\,\partial L/\partial\bar g$};
+\node[box,fill=cGPU,below=of lg] (adj) {\textbf{3. back to the mirrors}\\$\partial L/\partial h=\RE(\bar A\,\M^H E)$};
+\node[box,fill=cGPU,left=of adj] (adam) {\textbf{4. update}\\chain rule through $\sig$,\\Adam step on $\theta$};
+\draw[arr] (in) -- (ideal); \draw[arr] (ideal) -- (init); \draw[arr] (init) -- (fwd);
+\draw[arr] (fwd) -- (lg); \draw[arr] (lg) -- (adj); \draw[arr] (adj) -- (adam);
+\draw[arr] (adam.west) -- ($(fwd.west |- adam.west)+(-8mm,0)$) |- node[lbl,pos=0.25,left]{lower $T$} (fwd.west);
+\begin{scope}[on background layer]
+\node[draw=cGrad,dashed,rounded corners,fit=(fwd)(lg)(adj)(adam),inner sep=4mm,
+      label={[font=\footnotesize,text=cGrad]above right:{repeated $N$ times}}] {};
+\end{scope}
+\node[box,fill=cHW,below=10mm of adam] (out) {binary hologram $h=[\theta>0]$};
+\draw[arr] (adam) -- (out);
+\end{tikzpicture}
+\caption{The gradient method at a glance.}
+\label{fig:flow}
+\end{figure}
+
+\section{The forward model}\label{sec:forward}
+Only the field inside the window enters the loss. We write the forward model as
+\begin{equation}\label{eq:forward}
+  g = \M(A\odot h),\qquad \M = R_W\,\Fi,
+\end{equation}
+where $R_W$ keeps only the image-plane points in $W$. $\M$ is a linear map from the $N_x N_y=4\,096\,000$ mirrors
+to the $N_W = 420\times65 = 27\,300$ window points. Two properties are used later:
+\begin{itemize}
+\item its \textbf{adjoint} $\M^H$ (conjugate transpose) maps a window-sized array back to a full DMD-sized array:
+  embed it into an image plane of zeros, then apply $\F$ (with the matching normalization);
+\item both $\M$ and $\M^H$ can be computed far more cheaply than full 2D FFTs, because the window covers only 65
+  of the 1600 rows (Section~\ref{sec:fast}).
+\end{itemize}
+The target is the ideal field computed with the same model, $P=\M(A\odot h_{\text{id}})$, so with $s=1$ the ideal grey
+hologram would have zero error.
+
+\section{Relaxation: from binary to smooth and back}\label{sec:relax}
+
+\subsection{Why relax?}
+A binary hologram cannot be improved by calculus: $h_j$ jumps from 0 to 1 with nothing in between, so the
+derivative of the loss with respect to $h_j$ says nothing about whether flipping the mirror helps. Searching
+directly is hopeless at our size. ``Flip one mirror, keep it if it helps'' (direct binary search) needs at least
+one pass of 4 million trial flips, each of which changes the whole field.
+
+\subsection{The sigmoid relaxation}
+Give each mirror an unbounded real ``dial'' $\theta_j$ and define its value as
+\begin{equation}
+  h_j = \sig\!\left(\frac{\theta_j}{T}\right),\qquad \sig(z)=\frac{1}{1+e^{-z}} .
+\end{equation}
+For any $\theta$, $h$ lies strictly between 0 and 1 and depends smoothly on $\theta$. The \emph{temperature} $T$
+sets how sharp the transition is (Fig.~\ref{fig:sigmoid}):
+\begin{itemize}
+\item at \textbf{high} $T$ ($T=1$), $h$ changes gently with $\theta$; mirrors can be grey, and the optimizer
+  can move light around freely;
+\item at \textbf{low} $T$ ($T=0.003$), $h$ is essentially 0 for $\theta<0$ and 1 for $\theta>0$; the pattern
+  is binary, and only the \emph{sign} of $\theta$ matters.
+\end{itemize}
+Lowering $T$ during the run is called \emph{annealing} (the name comes from metallurgy). The optimizer first
+solves an easy smooth problem, close to the grey-scale optimum, and then gradually adds the requirement that the
+pattern be binary, adapting the other mirrors as it goes. In effect the pattern performs its own error
+diffusion. When some mirrors are pushed to 0 or 1, the gradient makes their neighbours compensate, so that the
+error inside the window stays small.
+
+\begin{figure}
+\centering
+\begin{tikzpicture}
+\begin{axis}[width=0.47\textwidth,height=5.2cm,xmin=-3,xmax=3,ymin=-0.05,ymax=1.05,xlabel={$\theta$},
+  ylabel={$h=\sig(\theta/T)$},legend pos=north west,legend style={font=\scriptsize},samples=200,
+  grid=major,grid style={black!12},tick label style={font=\scriptsize}]
+\addplot[cGrad!35,thick,domain=-3:3] {1/(1+exp(-x/1))}; \addlegendentry{$T=1$ (start)}
+\addplot[cGrad!65,thick,domain=-3:3] {1/(1+exp(-x/0.2))}; \addlegendentry{$T=0.2$}
+\addplot[cGrad,very thick,domain=-3:3] {1/(1+exp(-x/0.02))}; \addlegendentry{$T=0.02$}
+\end{axis}
+\end{tikzpicture}\hfill
+\begin{tikzpicture}
+\begin{axis}[width=0.47\textwidth,height=5.2cm,xmin=-3,xmax=3,ymin=0,ymax=0.3,xlabel={$\theta$},
+  ylabel={$\partial h/\partial\theta \;\times T$},legend pos=north west,legend style={font=\scriptsize},samples=200,
+  grid=major,grid style={black!12},tick label style={font=\scriptsize},
+  ytick={0,0.25},yticklabels={0,$\tfrac14$}]
+\addplot[cGrad!35,thick,domain=-3:3] {4*exp(-x)/(1+exp(-x))^2/4}; \addlegendentry{$T=1$}
+\addplot[cGrad!65,thick,domain=-3:3] {exp(-x/0.2)/(1+exp(-x/0.2))^2}; \addlegendentry{$T=0.2$}
+\end{axis}
+\end{tikzpicture}
+\caption{Left: the mirror value as a function of its dial $\theta$ for falling temperature. Right: the slope
+$\partial h/\partial\theta = h(1-h)/T$ (times $T$). As $T$ falls, only mirrors with $\theta$ near zero still
+respond, and these are exactly the undecided ones.}
+\label{fig:sigmoid}
+\end{figure}
+
+\subsection{Start and finish}
+\begin{itemize}
+\item \textbf{Start} from the ideal grating: $\theta = \operatorname{logit}(h_{\text{id}}) = \ln\frac{h_{\text{id}}}{1-h_{\text{id}}}$
+  (with $h_{\text{id}}$ clipped to $[10^{-3},1-10^{-3}]$), so that at $T_0=1$ the relaxed hologram is exactly
+  the ideal one. The method begins at the grey-scale optimum and only has to deal with binarization.
+\item \textbf{Finish} with $h=[\theta>0]$. At $T_1=0.003$ this changes the relaxed pattern very little.
+\end{itemize}
+
+\subsection{How cold is cold enough?}
+The final temperature matters more than one might expect. In a first prototype with $T_1=0.02$, the relaxed loss
+at the end of a 10-ion run was $7.6\times10^{-4}$, but $3.9\times10^{-3}$ after rounding, five times worse.
+At $T=0.02$ many mirrors still sat at intermediate values that the optimizer had been using. Lowering $T_1$ to
+$0.005$ and $0.001$ raised the fidelity from 0.9957 to 0.9968 and 0.9969. The default is $T_1=0.003$.
+
+\section{The loss function}\label{sec:loss}
+The loss is computed only from the window field $g$, a small array of $65\times420$ complex numbers:
+\begin{equation}\label{eq:loss}
+  \boxed{\;L = K\Big[\;\underbrace{\avg{\frac{w\,|g-sP|^2}{\mathrm{peak}}}}_{L_1:\ \text{field error}}
+  \;+\;\alpha\,\underbrace{\avg{\IX^{\,q}}^{1/q}}_{L_2:\ \text{soft worst pixel}}\;\Big],\qquad
+  \IX=\frac{w\,|g-cP|^2}{\mathrm{peak}}\;}
+\end{equation}
+with
+\begin{itemize}
+\item $sP$: the target, $s$ times the ideal field (default $s=1.3$);
+\item $\mathrm{peak}=\max_W|sP|^2$, so both terms are in units of the IX metric;
+\item $w\in[0,1]$: the window values (1 inside a rectangular window), and $\avg{\cdot}$ the mean over the $N_W$
+  window points;
+\item $c=\langle wsP, g\rangle/\langle wsP,sP\rangle$: the best complex scale, the same definition as in the
+  IX metric;
+\item $q=4$ and $\alpha=0.1$ (defaults);
+\item $K = \mathrm{peak}\,N_W/\sum_W w|sP|^2$, a constant that makes $L_1 = \|g-sP\|^2/\|sP\|^2$. It does not
+  change the minimum. It only puts the loss in a range where Adam's small regularizer $\epsilon$
+  (Section~\ref{sec:optimizer}) is negligible. Without it the first version of this loss failed: the
+  gradients were so small that $\epsilon$ dominated them, and the fidelity dropped to 0.979.
+\end{itemize}
+
+\subsection{Term 1: match a brighter target}
+$L_1$ is the squared distance between the field and the target, the quantity that IFTA implicitly reduces
+when it replaces the window field by the target. The new element is the \textbf{target scale} $s$. As shown in
+Section~\ref{sec:binary-efficiency}, a binary grating can send more light into the first order than the grey
+one. Asking for $s=1.3$ times the grey field lets the hologram use this headroom. Both the light in the window
+\emph{and} the fidelity improve, up to a limit where the pattern can no longer deliver
+(Fig.~\ref{fig:scale}). The limit grows with the number of spots, because multi-spot holograms have more
+mirrors with small local amplitude $a$ and therefore more headroom $4/(\pi a)$.
+
+\begin{figure}
+\centering
+\begin{tikzpicture}
+\begin{groupplot}[group style={group size=2 by 1,horizontal sep=18mm},width=0.45\textwidth,height=5.2cm,
+  xlabel={target scale $s$},xmin=0.95,xmax=1.65,grid=major,grid style={black!12},
+  tick label style={font=\scriptsize},label style={font=\small},legend style={font=\scriptsize}]
+\nextgroupplot[ylabel={fidelity},ymin=0.9955,ymax=0.9995,yticklabel style={/pgf/number format/fixed,
+  /pgf/number format/precision=4},legend pos=south west]
+\addplot[cGood,thick,mark=square*] coordinates {(1.0,0.9985)(1.15,0.9988)(1.3,0.9988)(1.45,0.9963)(1.6,0.9969)};
+\addlegendentry{1 ion}
+\addplot[cGrad,thick,mark=*] coordinates {(1.0,0.9982)(1.15,0.9986)(1.3,0.9987)(1.45,0.9989)(1.6,0.9974)};
+\addlegendentry{5 ions}
+\addplot[cIFTA,thick,mark=triangle*] coordinates {(1.0,0.9966)(1.15,0.9972)(1.3,0.9977)(1.45,0.9981)(1.6,0.9983)};
+\addlegendentry{10 ions}
+\draw[black!50,dashed] (axis cs:1.3,0.9955) -- (axis cs:1.3,0.9995);
+\nextgroupplot[ylabel={light in window},ymin=0.06,ymax=0.16,legend pos=north west]
+\addplot[cGood,thick,mark=square*] coordinates {(1.0,0.114)(1.15,0.1256)(1.3,0.1449)(1.45,0.1525)(1.6,0.1552)};
+\addplot[cGrad,thick,mark=*] coordinates {(1.0,0.07671)(1.15,0.08833)(1.3,0.0999)(1.45,0.1055)(1.6,0.1082)};
+\addplot[cIFTA,thick,mark=triangle*] coordinates {(1.0,0.06887)(1.15,0.07994)(1.3,0.09111)(1.45,0.09774)(1.6,0.1029)};
+\draw[black!50,dashed] (axis cs:1.3,0.06) -- (axis cs:1.3,0.16);
+\end{groupplot}
+\end{tikzpicture}
+\caption{Effect of the target scale $s$ (500 steps). The light in the window grows steadily; the fidelity
+first improves, then drops when $s$ asks for more than the binary pattern can deliver: past $\approx1.4$ for 1
+ion and $\approx1.5$ for 5 ions, not yet at 1.6 for 10 ions. The default $s=1.3$ (dashed) is safe for all
+three.}
+\label{fig:scale}
+\end{figure}
+
+\subsection{Term 2: push down the worst pixel}
+The crosstalk on a neighbouring ion is set by the \emph{largest} error, not the average. $L_1$ treats all errors
+alike, so it happily accepts a few bad pixels in exchange for many good ones. Without $L_2$, a 1-ion hologram
+had an excellent mean error ($\IX$ mean $2.4\times10^{-7}$) but a worst pixel of $2.6\times10^{-4}$.
+
+The maximum itself is a poor loss: its gradient only involves one pixel at a time and jumps from pixel to
+pixel. Instead we use the \emph{$q$-norm} (power mean):
+\begin{equation}
+  L_2 = \Big(\frac{1}{N_W}\sum_{\mathbf x\in W}\IX(\mathbf x)^q\Big)^{1/q},
+  \qquad \avg{\IX}\le L_2\le\max_W\IX,
+\end{equation}
+which equals the mean for $q=1$ and tends to the maximum as $q\to\infty$. With $q=4$ a pixel twice as bad as
+another counts $2^{4}=16$ times as much in the sum, so the optimizer concentrates on the worst pixels while
+still seeing all of them. Larger orders ($q=8$) and weights ($\alpha\ge3$) made the overall quality worse, and
+$\alpha=0.1$ was the best compromise between mean and worst error (Table~\ref{tab:alpha}).
+
+\paragraph{Why the error after the best scale?}
+$L_2$ uses $g-cP$ rather than $g-sP$, the error \emph{after} the best overall brightness and phase. Against the
+fixed target, the largest ``errors'' are simply that the whole spot pattern is a few percent too bright or too
+dim at the spot peaks. Pushing on those is pointless (the overall brightness does not matter) and made results
+worse: with 10 ions the fidelity fell from 0.9986 to 0.9924. With the best-fit residual, which is exactly how the
+IX metric is defined, $L_2$ targets the true stray light and lowered IX max by about $10\times$.
+
+\paragraph{Avoiding underflow.}
+Error intensities are around $10^{-5}$, and $(10^{-5})^8=10^{-40}$ is below the smallest float32 number, so a
+naive implementation returns NaN. We compute $L_2 = m\,\big(\tfrac{1}{N_W}\sum(\IX/m)^q\big)^{1/q}$ with
+$m=\max_W\IX$. This is the same value, but every term lies in $[0,1]$.
+
+\begin{table}[H]
+\centering\small
+\caption{Effect of the worst-pixel term (500 steps, earlier schedule with $T_1=0.001$).}\label{tab:alpha}
+\begin{tabular}{@{}llllll@{}}
+\toprule
+case & $\alpha$, $q$ & fidelity & IX max & IX mean & non-uniformity\\
+\midrule
+1 ion, $s=1.3$ & 0 & 0.9994 & $2.6\times10^{-4}$ & $2.4\times10^{-7}$ & --\\
+1 ion, $s=1.3$ & 0.1, 4 & 0.9989 & $8.8\times10^{-6}$ & $4.3\times10^{-7}$ & --\\
+1 ion, $s=1.3$ & 0.3, 4 & 0.9973 & $1.2\times10^{-5}$ & $1.0\times10^{-6}$ & --\\
+10 ions, $s=1.6$ & 0 & 0.9986 & $6.5\times10^{-4}$ & $5.2\times10^{-6}$ & 0.049\\
+10 ions, $s=1.6$ & 1, 4 & 0.9978 & $6.2\times10^{-5}$ & $8.0\times10^{-6}$ & 0.022\\
+10 ions, $s=1.4$ & 3, 8 & 0.9859 & $1.4\times10^{-3}$ & $5.1\times10^{-5}$ & 0.065\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{The gradient}\label{sec:gradient}
+We need $\partial L/\partial\theta_j$ for all 4 million mirrors at every step. Automatic differentiation
+(PyTorch autograd) can do this, and the first prototype used it, but deriving it by hand is short and makes
+each step about three times cheaper.
+
+\subsection{A short reminder on complex derivatives}
+$L$ is real but depends on the complex field $g$. For a real function of a complex variable $z=x+iy$, the
+convenient object is the \emph{Wirtinger derivative} $\partial L/\partial\bar z = \frac12(\partial_x L + i\,\partial_y L)$.
+We use
+\begin{equation}
+  E \equiv 2\,\frac{\partial L}{\partial\bar g} = \frac{\partial L}{\partial\RE g} + i\,\frac{\partial L}{\partial\IM g},
+\end{equation}
+which is also what PyTorch returns as the ``gradient'' of a real function of a complex tensor. Example: for
+$L=|g-t|^2$, $E=2(g-t)$.
+
+\subsection{Chain rule, step by step}
+The computation is $\theta\to h\to u=A\odot h\to g=\M u\to L$. Going backwards:
+\begin{enumerate}
+\item \textbf{Window field}: $E=2\,\partial L/\partial\bar g$, a $65\times420$ array, computed in closed form
+  (Section~\ref{sec:E}).
+\item \textbf{Mirror values.} Since $g_k=\sum_j \M_{kj}A_j h_j$ and $h_j$ is real,
+  \begin{equation}
+    \frac{\partial L}{\partial h_j} = \RE\sum_k \bar E_k\,\M_{kj}A_j
+    = \RE\!\Big(\bar A_j\,\big(\M^H E\big)_j\Big).
+  \end{equation}
+  One application of the adjoint $\M^H$ carries the window gradient to all mirrors. This single line replaces
+  the whole backward pass of autograd.
+\item \textbf{Dials.} With $h=\sig(\theta/T)$ and $\sig'(z)=\sig(z)(1-\sig(z))$,
+  \begin{equation}\label{eq:dtheta}
+    G_j \equiv \frac{\partial L}{\partial\theta_j} = \RE\!\Big(\bar A_j\,(\M^H E)_j\Big)\;\frac{h_j(1-h_j)}{T}.
+  \end{equation}
+\end{enumerate}
+The factor $h(1-h)/T$ (Fig.~\ref{fig:sigmoid}, right) is large for undecided mirrors ($h\approx\frac12$) and
+tiny for decided ones. This is what lets the annealing gradually ``freeze'' mirrors.
+
+\subsection{The window gradient $E$}\label{sec:E}
+\textbf{Term 1.} $L_1 = \frac{K}{\mathrm{peak}\,N_W}\sum_k w_k|g_k-sP_k|^2$ gives
+\begin{equation}
+  E_1 = \frac{2K}{\mathrm{peak}\,N_W}\;w\,(g-sP).
+\end{equation}
+\textbf{Term 2.} Write $e=g-cP'$ with $P'=sP$, $\IX_k=w_k|e_k|^2/\mathrm{peak}$, and
+$S=\frac1{N_W}\sum_k\IX_k^q$, so $L_2=S^{1/q}$. Its derivative with respect to each $\IX_k$ is
+\begin{equation}
+  W_k\equiv\frac{\partial (K\alpha L_2)}{\partial\IX_k} = \frac{K\alpha}{N_W}\,S^{1/q-1}\,\IX_k^{\,q-1}.
+\end{equation}
+$\IX_k$ depends on $g$ directly and through $c$. Using $\partial c/\partial g_k = w_k\bar P'_k/\langle wP',P'\rangle$
+and collecting terms gives
+\begin{equation}
+  E_2 = \frac{2}{\mathrm{peak}}\Big(W w\,e \;-\; \frac{\langle P', W w\,e\rangle}{\langle wP',P'\rangle}\,wP'\Big).
+\end{equation}
+The second part removes the component along $P$. A change of overall brightness is absorbed by $c$ and should
+not be pushed against. The total is $E=E_1+E_2$. Both terms were checked against PyTorch autograd to float
+precision (\texttt{test/test\_gradient.py}).
+
+\section{The optimizer and the schedules}\label{sec:optimizer}
+
+\subsection{Why plain gradient descent is not enough}
+The gradient \eqref{eq:dtheta} varies enormously between mirrors. The factor $h(1-h)/T$ can be many orders of magnitude
+smaller for a decided mirror than for an undecided one, and $|A|$ varies across the beam. A single step size
+cannot suit all mirrors. We use \textbf{Adam}~\cite{adam}, which gives each mirror its own step size from the
+history of its own gradient:
+\begin{align}
+  m &\leftarrow \beta_1 m + (1-\beta_1)\,G &&\text{(momentum: running mean of the gradient)}\\
+  v &\leftarrow \beta_2 v + (1-\beta_2)\,G^2 &&\text{(running mean of the squared gradient)}\\
+  \theta &\leftarrow \theta - \eta_k\,\frac{m/(1-\beta_1^k)}{\sqrt{v/(1-\beta_2^k)}+\epsilon}
+  &&\text{(normalized step)}
+\end{align}
+with $\beta_1=0.9$, $\beta_2=0.999$, $\epsilon=10^{-8}$; the factors $1-\beta^k$ correct the bias of the
+zero-initialized averages. Because the step is divided by the gradient's own scale, every mirror moves by about
+$\eta_k$ in $\theta$ per step regardless of the size of its gradient, as long as its gradient keeps the same
+sign. Momentum averages out the noisy back-and-forth of mirrors whose gradient changes sign.
+
+Both ingredients matter. Without momentum ($\beta_1=0$) the 5-ion fidelity at 200 steps fell from 0.9982 to
+0.991--0.993. With the Lion optimizer, which keeps only momentum and uses the sign of the update, the 10-ion
+fidelity fell from 0.998 to 0.995.
+
+\subsection{The late phase: an automatic mirror-flipping search}
+Late in the run $T$ is tiny, so $h=[\theta>0]$ is effectively binary, and Adam moves each $\theta_j$ by about
+$\eta_k$ per step. A mirror flips when its $\theta$ crosses zero. Only mirrors whose $\theta$ is close to zero
+can flip in a step, and the direction comes from the gradient, which ``knows'' whether flipping lowers the loss
+given all other mirrors. The late phase therefore acts like a massively parallel, gradient-guided version of
+direct binary search, in which thousands of mirrors are tested at once.
+
+\subsection{Schedules}
+Temperature and step size both fall geometrically from their start to their end values over the $N$ steps:
+\begin{equation}
+  T_k = T_0\Big(\frac{T_1}{T_0}\Big)^{k/(N-1)},\qquad \eta_k = \eta_0\Big(\frac{\eta_1}{\eta_0}\Big)^{k/(N-1)},
+\end{equation}
+with $T_0=1$, $T_1=0.003$, $\eta_0=0.15$, $\eta_1=0.05$ (Fig.~\ref{fig:schedule}). A geometric schedule spends
+equal numbers of steps on each factor of ten in temperature. Starting at $T_0=1$ was clearly best. With $T_0=0.3$
+the 5- and 10-ion fidelities at 250 steps dropped to at most 0.987 and 0.991, because the pattern was binarized
+before light had been redistributed. With $T_0=2$ the start is no longer the ideal grating.
+
+\begin{figure}
+\centering
+\begin{tikzpicture}
+\begin{axis}[width=0.62\textwidth,height=5.2cm,xmin=0,xmax=1,ymode=log,xlabel={progress $k/N$},
+  ylabel={value},legend pos=south west,legend style={font=\scriptsize},samples=100,
+  grid=major,grid style={black!12},tick label style={font=\scriptsize}]
+\addplot[cGrad,very thick,domain=0:1] {1.0*(0.003/1.0)^x}; \addlegendentry{temperature $T$, from 1 to 0.003}
+\addplot[cIFTA,very thick,dashed,domain=0:1] {0.15*(0.05/0.15)^x}; \addlegendentry{step size $\eta$, from 0.15 to 0.05}
+\end{axis}
+\end{tikzpicture}
+\caption{Default schedules. Both are geometric (straight lines on a log scale).}
+\label{fig:schedule}
+\end{figure}
+
+\section{The complete algorithm}\label{sec:algorithm}
+
+\begin{algorithm}[H]
+\caption{Gradient-descent binary hologram (\texttt{method="gradient"})}\label{alg:gradient}
+\begin{algorithmic}[1]
+\Require input beam $A$ ($N_y\times N_x$ complex), ideal grating $h_{\text{id}}$, signal window $w$,
+  steps $N$, scale $s$, weight $\alpha$, order $q$, schedules $(T_0,T_1)$, $(\eta_0,\eta_1)$
+\State $P'\gets s\,\M(A\odot h_{\text{id}})$ \Comment{target field in the window}
+\State $\theta\gets\operatorname{logit}\big(\operatorname{clip}(h_{\text{id}},10^{-3},1-10^{-3})\big)$;\quad $m\gets0$;\quad $v\gets0$
+\State $u\gets A\odot\sig(\theta/T_0)$
+\For{$k=1,\dots,N$}
+  \State $g\gets\M u$ \Comment{forward: window field}
+  \State $E\gets 2\,\partial L/\partial\bar g$ from Section~\ref{sec:E} \Comment{small array}
+  \State $Z\gets\M^H E$ \Comment{adjoint: back to all mirrors}
+  \State $h\gets\sig(\theta/T_k)$;\quad $G\gets\RE(\bar A\odot Z)\odot h\odot(1-h)/T_k$
+  \State $m\gets\beta_1 m+(1-\beta_1)G$;\quad $v\gets\beta_2 v+(1-\beta_2)G^2$
+  \State $\theta\gets\theta-\eta_k\,\dfrac{m/(1-\beta_1^k)}{\sqrt{v/(1-\beta_2^k)}+\epsilon}$
+  \State $u\gets A\odot\sig(\theta/T_{k+1})$ \Comment{lines 8--11: one fused GPU kernel}
+\EndFor
+\State \Return $h=[\theta>0]$
+\end{algorithmic}
+\end{algorithm}
+
+\begin{table}[H]
+\centering\small
+\caption{Parameters of \texttt{method="gradient"} and their defaults.}
+\begin{tabularx}{\linewidth}{@{}llX@{}}
+\toprule
+parameter & default & meaning\\
+\midrule
+\texttt{N} & 500 & number of steps; 150--300 already matches IFTA-2000 for 5--10 ions\\
+\texttt{s} & 1.3 & target scale; higher means more light, until quality drops (best: 1.3 / 1.45 / 1.6 for 1 / 5 / 10 ions)\\
+\texttt{alpha} & 0.1 & weight of the worst-pixel term; 0 = plain squared error\\
+\texttt{order} & 4 & order $q$ of the worst-pixel norm\\
+\texttt{lr}, \texttt{lr\_end} & 0.15, 0.05 & Adam step size at the first and last step\\
+\texttt{T0}, \texttt{T1} & 1.0, 0.003 & temperature at the first and last step\\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+%=====================================================================================================
+\part*{Part III --- Making it fast}
+\addcontentsline{toc}{part}{Part III --- Making it fast}
+%=====================================================================================================
+
+\section{Efficient implementation}\label{sec:fast}
+
+\subsection{What limits the speed}
+A step touches 4 million mirrors several times. On a GPU, such element-wise work is limited by
+\textbf{memory bandwidth}, the speed at which data is moved between memory and the arithmetic units (about
+400\,GB/s on our RTX~5060~Ti), and not by arithmetic. A fast step therefore reads and writes each large array
+as few times as possible. The first prototype, written with PyTorch autograd and full 2D FFTs, took 3.7\,ms per
+step. The final version takes 0.99\,ms (Fig.~\ref{fig:speed}).
+
+\subsection{Transform only what is needed}
+The window covers 65 of the 1600 image-plane rows. The 2D inverse DFT is separable, so a transform along $y$
+(columns) is followed by one along $x$ (rows):
+\begin{equation}
+  g_{rc} = \frac{1}{N_xN_y}\sum_{c'} e^{2\pi i\,c c'/N_x}\sum_{r'} e^{2\pi i\,r r'/N_y}\,u_{r'c'} .
+\end{equation}
+For the 65 window rows $r$ only, the inner sum is a matrix product $D_y u$ with the $65\times1600$ matrix
+$(D_y)_{rr'}=e^{2\pi i\,rr'/N_y}/N_y$. That is one GEMM (general matrix multiplication), which GPUs are very
+good at. The outer sum is a 1D FFT of these 65 rows, of which the 420 window columns are kept. The adjoint does
+the same steps in reverse: embed into 65 zero rows, FFT along $x$, multiply by $D_y^H$. Real and imaginary parts
+are stored as separate float32 arrays, so both products are real GEMMs.
+
+\begin{figure}
+\centering
+\begin{tikzpicture}[x=1mm,y=1mm]
+\draw[fill=cGPU] (0,0) rectangle (32,20);
+\node[font=\scriptsize,align=center] at (16,10) {$u=A\odot h$\\$1600\times2560$};
+\node[font=\scriptsize] at (16,-3) {DMD plane};
+\draw[arr] (34,10) -- node[above,font=\scriptsize,align=center]{$D_y$ ($65\times1600$)\\one GEMM} (54,10);
+\draw[fill=cGPU] (56,8) rectangle (88,12);
+\node[font=\scriptsize] at (72,15) {$65\times2560$};
+\draw[arr] (90,10) -- node[above,font=\scriptsize,align=center]{FFT along $x$\\(65 rows)} (110,10);
+\draw[black!40] (112,0) rectangle (144,20);
+\draw[fill=cGrad!40] (120,8) rectangle (126,12);
+\node[font=\scriptsize,align=center] at (128,-3) {window $65\times420$ of the image plane};
+\end{tikzpicture}
+\caption{Pruned forward transform. Only the 65 needed rows are computed, instead of all 1600 rows of a full 2D
+FFT. The adjoint runs the same steps transposed.}
+\end{figure}
+
+\subsection{One kernel for the whole element-wise update}
+Lines 8--11 of Algorithm~\ref{alg:gradient} are written as a single GPU kernel (compiled at first use with
+\texttt{torch.cuda.jiterator}). For each mirror it reads the adjoint result $Z$, the beam $A$ and the three
+states $\theta,m,v$, computes the gradient, the Adam step and the next modulated profile $u$, and writes
+$\theta,m,v,u$. That is 48 bytes per mirror in one pass over memory, instead of a dozen separate PyTorch
+operations that each read and write whole arrays.
+
+\subsection{The small part}
+The window gradient $E$ (Section~\ref{sec:E}) involves only 27\,300 values, but about 20 tiny GPU operations.
+Launching each operation costs the CPU several microseconds, which made the CPU, not the GPU, the bottleneck
+(1.1\,ms of launch time per step). These operations are recorded once as a \textbf{CUDA graph} and replayed
+with a single launch.
+
+\subsection{Reduced precision where it is harmless}
+The adjoint GEMM runs in TF32, a faster tensor-core format with a 10-bit mantissa. It only influences the
+direction of the step, which Adam normalizes anyway. The forward model, which defines what the hologram actually
+produces, stays in full float32. Using TF32 there too was 10\% faster without a measurable quality change, but
+it was not adopted.
+
+\begin{figure}
+\centering
+\begin{tikzpicture}
+\begin{axis}[xbar,width=0.82\textwidth,height=5.8cm,xmin=0,xmax=4.3,xlabel={milliseconds per step ($2560\times1600$)},
+  symbolic y coords={IFTA round,+ CUDA graph,+ float32 planes,+ TF32 adjoint,analytic + pruned + fused,autograd prototype},
+  ytick={IFTA round,+ CUDA graph,+ float32 planes,+ TF32 adjoint,analytic + pruned + fused,autograd prototype},
+  y dir=reverse,nodes near coords,nodes near coords align={horizontal},
+  every node near coord/.append style={font=\scriptsize},tick label style={font=\scriptsize},
+  bar width=3.2mm,bar shift=0pt,enlarge y limits=0.12]
+\addplot[fill=cGrad!60,draw=cGrad] coordinates {(3.7,autograd prototype) (1.38,analytic + pruned + fused)
+  (1.23,+ TF32 adjoint) (1.17,+ float32 planes) (0.99,+ CUDA graph)};
+\addplot[fill=cIFTA!60,draw=cIFTA] coordinates {(0.84,IFTA round)};
+\end{axis}
+\end{tikzpicture}
+\caption{Cost of one step as the optimizations were added. In the final version: fused kernel 0.49\,ms (at the
+memory-bandwidth limit), forward GEMM 0.27\,ms, adjoint GEMM 0.15\,ms, everything else 0.06\,ms. A step costs
+about as much as an IFTA round; the method wins by needing far fewer steps.}
+\label{fig:speed}
+\end{figure}
+
+%=====================================================================================================
+\part*{Part IV --- Results and use}
+\addcontentsline{toc}{part}{Part IV --- Results and use}
+%=====================================================================================================
+
+\section{Results}\label{sec:results}
+Setup as described in Section~1: 1, 5 and 10 ions; times are the best of 3 runs of the complete hologram computation on
+the RTX~5060~Ti. IFTA was run with its default $s=1$ and, for a fair comparison, also with $s=1.3$, since IFTA
+has the same scale parameter. The TensorFlow implementation of IFTA (the original pySLM2) is listed as the
+historical reference.
+
+\begin{table}[H]
+\centering\small
+\caption{Quality and time. Best values per ion count in bold.}\label{tab:results}
+\begin{tabular}{@{}rlrrrrrr@{}}
+\toprule
+ions & method & time [s] & eff & fidelity & IX max & IX mean & non-unif.\\
+\midrule
+1 & IFTA $N{=}2000$, TensorFlow & 8.15 & 0.119 & 0.99890 & $4.2\times10^{-5}$ & $4.2\times10^{-7}$ & --\\
+1 & IFTA $N{=}2000$, $s{=}1$ & 1.67 & 0.119 & 0.99885 & $3.4\times10^{-5}$ & $4.3\times10^{-7}$ & --\\
+1 & IFTA $N{=}2000$, $s{=}1.3$ & 1.67 & 0.124 & 0.99933 & $1.4\times10^{-5}$ & $\mathbf{2.5\times10^{-7}}$ & --\\
+1 & gradient $N{=}200$ & \textbf{0.22} & \textbf{0.147} & 0.99742 & $1.6\times10^{-5}$ & $9.7\times10^{-7}$ & --\\
+1 & gradient $N{=}500$ & 0.51 & 0.145 & 0.99910 & $5.4\times10^{-6}$ & $3.4\times10^{-7}$ & --\\
+1 & gradient $N{=}1000$ & 1.01 & 0.144 & \textbf{0.99934} & $\mathbf{2.7\times10^{-6}}$ & $\mathbf{2.5\times10^{-7}}$ & --\\
+\addlinespace
+5 & IFTA $N{=}2000$, TensorFlow & 8.18 & 0.080 & 0.99796 & $1.4\times10^{-4}$ & $3.8\times10^{-6}$ & 0.014\\
+5 & IFTA $N{=}2000$, $s{=}1$ & 1.67 & 0.080 & 0.99793 & $1.8\times10^{-4}$ & $3.8\times10^{-6}$ & 0.023\\
+5 & IFTA $N{=}2000$, $s{=}1.3$ & 1.66 & 0.093 & 0.99868 & $9.6\times10^{-5}$ & $2.4\times10^{-6}$ & 0.014\\
+5 & gradient $N{=}200$ & \textbf{0.22} & \textbf{0.101} & 0.99862 & $4.1\times10^{-5}$ & $2.5\times10^{-6}$ & \textbf{0.010}\\
+5 & gradient $N{=}500$ & 0.52 & 0.100 & \textbf{0.99891} & $\mathbf{1.9\times10^{-5}}$ & $\mathbf{2.0\times10^{-6}}$ & 0.011\\
+\addlinespace
+10 & IFTA $N{=}2000$, TensorFlow & 8.26 & 0.074 & 0.99639 & $1.3\times10^{-3}$ & $1.3\times10^{-5}$ & 0.080\\
+10 & IFTA $N{=}2000$, $s{=}1$ & 1.68 & 0.074 & 0.99638 & $1.2\times10^{-3}$ & $1.3\times10^{-5}$ & 0.076\\
+10 & IFTA $N{=}2000$, $s{=}1.3$ & 1.67 & 0.083 & 0.99766 & $5.3\times10^{-4}$ & $8.4\times10^{-6}$ & 0.045\\
+10 & gradient $N{=}200$ & \textbf{0.23} & 0.091 & 0.99704 & $1.1\times10^{-4}$ & $1.1\times10^{-5}$ & 0.033\\
+10 & gradient $N{=}500$ & 0.52 & 0.091 & \textbf{0.99773} & $\mathbf{8.8\times10^{-5}}$ & $\mathbf{8.2\times10^{-6}}$ & \textbf{0.024}\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}
+\centering
+\begin{tikzpicture}
+\begin{groupplot}[group style={group size=3 by 1,horizontal sep=12mm,y descriptions at=edge left},
+  width=0.345\textwidth,height=5.4cm,ymode=log,xmin=0,xmax=1.8,xlabel={time [s]},
+  grid=major,grid style={black!12},tick label style={font=\scriptsize},label style={font=\small},
+  title style={font=\small},ymin=1e-6,ymax=6e-3]
+\nextgroupplot[title={1 ion},ylabel={worst pixel IX max},
+  legend to name=qtlegend,legend columns=3,legend style={font=\scriptsize,draw=none}]
+\addplot[cIFTA,thick,mark=square*] coordinates {(0.181,1.89e-4) (0.428,7.46e-5) (0.842,3.72e-5) (1.669,3.38e-5)};
+\addlegendentry{IFTA, $s=1$}
+\addplot[cIFTAb,thick,mark=triangle*] coordinates {(0.179,1.24e-4) (0.427,3.89e-5) (0.840,2.28e-5) (1.665,1.42e-5)};
+\addlegendentry{IFTA, $s=1.3$}
+\addplot[cGrad,thick,mark=*] coordinates {(0.118,7.64e-5) (0.169,1.82e-5) (0.219,1.55e-5) (0.317,1.11e-5) (0.514,5.44e-6) (1.008,2.71e-6)};
+\addlegendentry{gradient, $s=1.3$}
+\nextgroupplot[title={5 ions}]
+\addplot[cIFTA,thick,mark=square*] coordinates {(0.185,1.96e-3) (0.431,5.52e-4) (0.845,2.51e-4) (1.671,1.82e-4)};
+\addplot[cIFTAb,thick,mark=triangle*] coordinates {(0.182,1.39e-3) (0.429,3.06e-4) (0.841,1.67e-4) (1.663,9.59e-5)};
+\addplot[cGrad,thick,mark=*] coordinates {(0.121,4.87e-4) (0.174,7.42e-5) (0.222,4.12e-5) (0.325,2.82e-5) (0.519,1.92e-5) (1.012,2.11e-5)};
+\nextgroupplot[title={10 ions}]
+\addplot[cIFTA,thick,mark=square*] coordinates {(0.189,3.55e-3) (0.437,1.73e-3) (0.851,1.17e-3) (1.681,1.19e-3)};
+\addplot[cIFTAb,thick,mark=triangle*] coordinates {(0.187,2.55e-3) (0.435,8.78e-4) (0.846,5.23e-4) (1.667,5.25e-4)};
+\addplot[cGrad,thick,mark=*] coordinates {(0.126,7.67e-4) (0.177,1.23e-4) (0.226,1.12e-4) (0.326,9.34e-5) (0.522,8.83e-5) (1.016,1.06e-4)};
+\end{groupplot}
+\end{tikzpicture}\\[2mm]
+\pgfplotslegendfromname{qtlegend}
+\caption{Worst-pixel crosstalk against computation time. IFTA: $N=200,500,1000,2000$. Gradient:
+$N=100,150,200,300,500,1000$. Lower and further left is better.}
+\label{fig:quality-time}
+\end{figure}
+
+\begin{table}[H]
+\centering\small
+\caption{Fewest gradient steps at which \emph{every} metric (eff, fidelity, IX max, IX mean, non-uniformity) is at
+least as good as IFTA with $N=2000$, and stays so for all larger tested $N$.}
+\begin{tabular}{@{}rccc@{}}
+\toprule
+ions & vs IFTA-2000, $s{=}1$ (1.67\,s) & vs IFTA-2000, $s{=}1.3$ (1.67\,s) & vs TensorFlow IFTA-2000 (8.2\,s)\\
+\midrule
+1 & $N=500$: 0.51\,s, $3.2\times$ faster & $N=1000$: 1.01\,s, $1.7\times$ & $16\times$\\
+5 & $N=150$: 0.17\,s, $9.6\times$ & $N=300$: 0.33\,s, $5.1\times$ & $47\times$\\
+10 & $N=150$: 0.18\,s, $9.5\times$ & $N=300$: 0.33\,s, $5.1\times$ & $47\times$\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{Observations.}
+\begin{itemize}
+\item At 500 steps the worst pixel is $6\times$ (1 ion), $9\times$ (5 ions) and $13\times$ (10 ions) lower than
+  IFTA-2000, with 21--25\% more light in the window and more uniform spots.
+\item Quality saturates at about 500 steps for 5 and 10 ions; 1000 steps does not help there.
+\item The single-ion case converges more slowly; its fidelity at 200 steps is still below IFTA-2000.
+\item IFTA also benefits from $s=1.3$ (5 ions: IX max halves, 16\% more light), at no cost.
+\end{itemize}
+
+\subsection{What was tried and not kept}
+\begin{table}[H]
+\centering\small
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{0.47\linewidth}>{\raggedright\arraybackslash}X@{}}
+\toprule
+idea & result\\
+\midrule
+final temperature 0.02 & loss $5\times$ higher after rounding; now 0.003\\
+loss without the factor $K$ & gradients smaller than Adam's $\epsilon$; fidelity 0.979\\
+worst-pixel term on $g-sP$ & worse (fidelity 0.9924 vs 0.9986, 10 ions)\\
+Lion optimizer, Adam without momentum & clearly worse (above)\\
+penalty on the total light $\sum|A|^2h$ & efficiency unchanged; IX max up to $3\times$ worse\\
+start from $s\,h_{\text{id}}$ & less light in the window\\
+TF32 / bf16 in the forward model or gradient & no quality gain (TF32) or slower (bf16)\\
+refining a finished IFTA pattern with a straight-through estimator & worse (fidelity 0.93--0.98)\\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\section{Trade-offs and when to use which}\label{sec:tradeoffs}
+
+\begin{table}[H]
+\centering\small
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}p{0.24\linewidth}>{\raggedright\arraybackslash}X@{}}
+\toprule
+situation & method & reason\\
+\midrule
+established, measured results & IFTA, $N=2000$ & used and characterized on the real setup\\
+lowest neighbour crosstalk, more light & gradient, $N=500$ & $6$--$13\times$ lower IX max (simulation)\\
+many frames, time matters & gradient, $N=150$--$300$ & IFTA-2000 quality for 5--10 ions in 0.17--0.33\,s\\
+10 or more ions & gradient, $s=1.5$--$1.6$ & the best $s$ grows with the number of spots\\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\paragraph{Limitations.}
+\begin{itemize}
+\item \textbf{Simulation only so far.} The results still have to be confirmed on the camera and on the ions.
+\item \textbf{Rounding sensitivity.} The optimization path is chaotic: changing the step size by 0.7\% moved
+  the 1-ion fidelity at 200 steps between 0.9951 and 0.9963. Differences in the fourth digit are noise. IFTA is
+  affected too (different implementations differ by up to $2\times$ in IX max), but less.
+\item \textbf{The scale must not be too high.} Quality collapses beyond the binary capacity
+  (Fig.~\ref{fig:scale}).
+\item \textbf{Memory.} 436\,MB of GPU memory per hologram (IFTA: 372\,MB).
+\item \textbf{The single-ion margin over a tuned IFTA is small.} Against IFTA with $s=1.3$, fidelity and IX mean
+  are equal within noise at 1000 steps. The gains there are IX max ($5\times$) and light (+16\%).
+\end{itemize}
+
+\section{Practical tuning guide}\label{sec:tuning}
+\begin{enumerate}
+\item Start with the defaults ($N=500$, $s=1.3$).
+\item For speed, lower $N$ to 150--300 for multi-ion patterns. Keep $N\ge500$ for a single spot.
+\item For more light, raise $s$ in steps of 0.1 while watching the fidelity. Stop when it drops (around 1.4 for
+  one spot, 1.5 for five, 1.6 or more for ten).
+\item To favour the worst pixel even more, raise $\alpha$ to 0.3. The mean error rises.
+\item Do not shorten the cooling ($T_1$ well below 0.01) and do not start colder than $T_0=1$.
+\item Compare holograms by the metrics of Section~\ref{sec:metrics}, not by the loss value, which depends on $s$.
+\end{enumerate}
+
+\appendix
+\section{Notation}\label{app:notation}
+\begin{tabularx}{\linewidth}{@{}lX@{}}
+\toprule
+symbol & meaning\\
+\midrule
+$h$, $h_j$ & hologram (mirror values), binary at the end\\
+$\theta$, $T$ & mirror dials and temperature, $h=\sig(\theta/T)$\\
+$A$ & input beam at the DMD (amplitude and aberration phase)\\
+$h_{\text{id}}$ & ideal grey-scale grating, Eq.~\eqref{eq:ideal}\\
+$\F,\Fi$ & discrete Fourier transform and its inverse\\
+$\M$, $\M^H$ & window-restricted inverse transform and its adjoint\\
+$W$, $w$, $N_W$ & signal window, its values, number of window points (27\,300)\\
+$g$, $P$ & window field of the hologram and of the ideal grating\\
+$s$ & target scale\\
+$c$ & best complex scale $\langle wP,g\rangle/\langle wP,P\rangle$\\
+$\IX$ & error intensity relative to the peak\\
+$\alpha$, $q$ & weight and order of the worst-pixel term\\
+$E$ & $2\,\partial L/\partial\bar g$, the window gradient\\
+$G$ & $\partial L/\partial\theta$\\
+$m$, $v$, $\eta$, $\beta_{1,2}$, $\epsilon$ & Adam states, step size and constants\\
+\bottomrule
+\end{tabularx}
+
+\section{Where to find the code}
+All paths are in the \texttt{pySLM2-pytorch} repository.
+\begin{description}[style=nextline,leftmargin=1cm]
+\item[Algorithm] \texttt{pySLM2/\_lib.py}:
+  \begin{itemize}
+  \item \texttt{\_calculate\_dmd\_grating\_gradient} (entry point),
+  \item \texttt{\_WindowOperator} (pruned transforms),
+  \item \texttt{\_WindowLossGrad} (window gradient $E$),
+  \item \texttt{\_GRADIENT\_STEP\_CODE} (fused kernel).
+  \end{itemize}
+\item[Tests] \texttt{test/test\_gradient.py}: operators against full FFTs, gradient against autograd,
+  end-to-end holograms.
+\item[Benchmarks]
+  \begin{itemize}
+  \item \texttt{benchmarks/gradient\_study.py} (comparison with IFTA),
+  \item \texttt{benchmarks/results/gradient\_method.md} (every measured variant),
+  \item \texttt{benchmarks/results/grad\_log/} (raw logs).
+  \end{itemize}
+\end{description}
+
+\begin{thebibliography}{9}
+\bibitem{shih2021} C.-Y.~Shih \emph{et al.}, ``Reprogrammable and high-precision holographic optical addressing
+of trapped ions for scalable quantum control,'' \emph{npj Quantum Information} \textbf{7}, 57 (2021).
+\bibitem{mahato2025} S.~Mahato and R.~Islam, ``Achieving $10^{-5}$ level relative intensity crosstalk in optical
+holographic qubit addressing via a double-pass digital micromirror device,'' arXiv:2512.13882 (2025).
+\bibitem{lee1978} W.-H.~Lee, ``Computer-generated holograms: techniques and applications,'' \emph{Progress in
+Optics} \textbf{16}, 119 (1978).
+\bibitem{wyrowski1989} F.~Wyrowski, ``Iterative quantization of digital amplitude holograms,'' \emph{Applied
+Optics} \textbf{28}, 3864 (1989).
+\bibitem{gs1972} R.~W.~Gerchberg and W.~O.~Saxton, ``A practical algorithm for the determination of phase from
+image and diffraction plane pictures,'' \emph{Optik} \textbf{35}, 237 (1972).
+\bibitem{zupancic2016} P.~Zupancic \emph{et al.}, ``Ultra-precise holographic beam shaping for microscopic
+quantum control,'' \emph{Optics Express} \textbf{24}, 13881 (2016).
+\bibitem{adam} D.~P.~Kingma and J.~Ba, ``Adam: a method for stochastic optimization,'' arXiv:1412.6980 (2015).
+\end{thebibliography}
+
+\end{document}

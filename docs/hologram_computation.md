@@ -275,6 +275,9 @@ Findings:
 
 ### Gradient method in pySLM2 (`method="gradient"`)
 
+A self-contained explanation of the algorithm (DMD and holography background, derivation, implementation,
+results): [`docs/gradient_hologram_algorithm.pdf`](gradient_hologram_algorithm.pdf) (LaTeX source next to it).
+
 The prototype was developed into a library method. Full write-up with every measured variant:
 [`pySLM2-pytorch/benchmarks/results/gradient_method.md`](https://github.com/QITI/pySLM2-pytorch/blob/master/benchmarks/results/gradient_method.md);
 all tables: `gradient_study_report.md` in the same folder.
