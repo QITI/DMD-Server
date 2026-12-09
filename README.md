@@ -489,7 +489,7 @@ Single exposure: ~10³ dynamic range. To verify IX = 10⁻⁶, combine multiple 
     (Φ₀ + Φ₁ from disk)                       │
          │                                    │
          │                                    ▼
-    Method: "ifta" or "random"           ┌─────────────────────────────────┐
+    Method: "ifta", "gradient", "random" ┌─────────────────────────────────┐
          │                               │  pySLM2.DLP9000                 │
          │                               │  .calculate_dmd_state(          │
          │                               │      input_profile,             │
@@ -509,7 +509,7 @@ Single exposure: ~10³ dynamic range. To verify IX = 10⁻⁶, combine multiple 
 ```
 
 - **Cache:** in memory only (lost when the server restarts), keyed by positions, beam waist, method,
-  `N` (IFTA) or `r` (random), `double_pass` and the aberration-map hash.
+  `N` and `s` (IFTA, gradient) or `r` (random), `double_pass` and the aberration-map hash.
 - **Returned frames** are packed: `{"shape": [1600, 2560], "bits": uint8 array}` (`numpy.packbits`, row-major).
   sipyco sends numpy arrays as base64, so one frame is ~0.68 MB (0.008 s) instead of a ~4M-element list (9.9 s).
   Decode with `np.unpackbits(f["bits"], count=1600*2560).reshape(f["shape"]).astype(bool)`.
@@ -533,7 +533,9 @@ into one GPU call does not help on this GPU.
 
 pySLM2 now also has a gradient-descent method (`method="gradient"`). It reaches the quality of IFTA N = 2000 in
 0.17 s for 5 and 10 ions and 0.51 s for 1 ion, and at N = 500 (0.52 s) it has 6–13× lower worst-case crosstalk and
-21–25% more power in the signal window. The server does not offer it yet (`method` is "ifta" or "random"). The full
+21–25% more power in the signal window. The server accepts `method="gradient"` (default N = 500, s = 1.3) in
+`compute_hologram`, `prepare_ion_sequence` and `prepare_flut_sequence`; IFTA stays as it was (N = 2000, s = 1)
+and `s` can now also be passed for IFTA. The full
 study (method, metrics, all tables, gradient method, future plans) is in
 [`docs/hologram_computation.md`](docs/hologram_computation.md).
 

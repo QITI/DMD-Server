@@ -34,7 +34,7 @@ Repositories:
 - **Better algorithm:** the new `method="gradient"` in pySLM2 (Section 5) reaches the quality of IFTA-2000 in
   N = 150 steps (0.17 s, 9.5x faster) for 5 and 10 ions and N = 500 (0.51 s, 3.2x faster) for 1 ion. At N = 500
   it has 6-13x lower worst-case crosstalk (IX max) and 21-25% more power in the signal window than IFTA-2000.
-  The server does not use it yet.
+  The server accepts it as `method="gradient"`; IFTA keeps its defaults.
 - **IFTA target scale:** IFTA itself gets better with its `s` parameter at 1.3 instead of 1 (same run time): for
   5 ions at N = 2000, IX max 9.6e-5 instead of 1.8e-4 and 16% more power in the window (Section 5).
 
@@ -341,9 +341,9 @@ Caveats:
 ## 6. Future plans
 1. **Overlap computation and upload** (point 3c, not done yet): compute frame k+1 on the GPU while frame k is
    uploaded to the ALP board over USB. Needs the upload time measured on the real board first.
-2. **Use the gradient method in the server**: accept `method="gradient"` in `compute_hologram` /
-   `prepare_ion_sequence` (cache key: N and s), install the new pySLM2 in the server `.venv`, and check the
-   crosstalk on the real setup. Until then, `s = 1.3` for IFTA is a free improvement. An automatic choice of s from
+2. **Gradient method on the real setup**: the server accepts `method="gradient"` (N = 500, s = 1.3 by default;
+   IFTA stays the default hologram method with N = 2000, s = 1). Next: measure the crosstalk of both methods on the
+   ions/camera, and try `s = 1.3` for IFTA, which is a free improvement in simulation. An automatic choice of s from
    the number of spots would add 6-13% efficiency for 5-10 ions (Section 5).
 3. **Secondary-grating optimization in simulation** (double-pass scheme of arXiv:2512.13882) using the same
    PyTorch tools.

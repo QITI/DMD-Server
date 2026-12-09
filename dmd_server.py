@@ -725,7 +725,7 @@ class DMDServer:
     # ==========================================
 
     def compute_hologram(self, positions, beam_waist=15e-6, method="random",
-                         N=2000, r=10, double_pass=False, packed=True):
+                         N=None, r=10, double_pass=False, packed=True, s=None):
         """
         Compute a binary hologram for the given ion positions.
 
@@ -733,10 +733,11 @@ class DMDServer:
         ----------
         positions : list of (x, y) tuples in meters
         beam_waist : float, beam waist in meters
-        method : "ifta" or "random"
-        N : int, IFTA iterations
+        method : "ifta", "gradient" or "random"
+        N : int, iterations ("ifta", default 2000) or steps ("gradient", default 500)
         r : int, random method steepness
         double_pass : bool, use DLP9000_FP variant
+        s : float, target field scale for "ifta" (default 1.0) and "gradient" (default 1.3)
         packed : bool
             True (default): return the frame packed 8 mirrors per byte,
             {"shape": [1600, 2560], "bits": uint8 array} (see pack_frame).
@@ -750,11 +751,13 @@ class DMDServer:
         If positions is (None, None) (or [(None, None)]), returns the OFF
         state with all mirrors off.
         """
-        state = self._compute_state(positions, beam_waist, method, N, r, double_pass)
+        state = self._compute_state(positions, beam_waist, method, N, r, double_pass, s)
         return pack_frame(state) if packed else state.tolist()
 
-    def _compute_state(self, positions, beam_waist=15e-6, method="random", N=2000, r=10, double_pass=False):
+    def _compute_state(self, positions, beam_waist=15e-6, method="random", N=None, r=10, double_pass=False,
+                       s=None):
         """Compute (or fetch from the cache) one hologram as an (Ny, Nx) bool array."""
+        N, s = self._method_defaults(method, N, s)
         if self._is_off_frame(positions):
             return self._off_state()
 
@@ -765,7 +768,7 @@ class DMDServer:
             raise RuntimeError("Aberration maps not loaded. Call load_aberration_maps() first.")
 
         # Check cache
-        params = self._cache_params(method, N, r, double_pass)
+        params = self._cache_params(method, N, r, double_pass, s)
         cached = self._cache.get(positions, beam_waist, method, self._aberration_hash, params)
         if cached is not None:
             return cached
@@ -802,12 +805,12 @@ class DMDServer:
         output_profile = output_profile.rotate(-np.pi / 4)
 
         # Compute hologram
-        if method == "ifta":
+        if method in ("ifta", "gradient"):
             x0, y0 = dmd.first_order_origin
             signal_window = RectangularWindowRectangle(-x0, -y0, 2000e-6, 500e-6)
             dmd.calculate_dmd_state(
                 input_profile, output_profile,
-                method='ifta', signal_window=signal_window, N=N
+                method=method, signal_window=signal_window, N=N, s=s
             )
         else:
             dmd.calculate_dmd_state(
@@ -830,10 +833,29 @@ class DMDServer:
         self._cache.put(positions, beam_waist, method, self._aberration_hash, state, params)
         return state
 
-    @staticmethod
-    def _cache_params(method, N, r, double_pass):
+    METHODS = ("ifta", "gradient", "random")
+    # Default (N, s) per method. "gradient" reaches the quality of IFTA N = 2000 in 150-500 steps
+    # (docs/hologram_computation.md, Section 5); IFTA keeps its original defaults.
+    METHOD_DEFAULTS = {"ifta": (2000, 1.0), "gradient": (500, 1.3)}
+
+    @classmethod
+    def _method_defaults(cls, method, N, s):
+        """Check the method name and fill in N and s when they are None."""
+        if method not in cls.METHODS:
+            raise ValueError(f"unknown method {method!r}; use one of {cls.METHODS}")
+        if method in cls.METHOD_DEFAULTS:
+            dN, ds = cls.METHOD_DEFAULTS[method]
+            N = dN if N is None else int(N)
+            s = ds if s is None else float(s)
+        return N, s
+
+    @classmethod
+    def _cache_params(cls, method, N, r, double_pass, s=None):
         """Method parameters that change the hologram (part of the cache key)."""
-        return (int(N) if method == "ifta" else float(r), bool(double_pass))
+        N, s = cls._method_defaults(method, N, s)
+        if method in cls.METHOD_DEFAULTS:
+            return (int(N), float(s), bool(double_pass))
+        return (float(r), bool(double_pass))
 
     # ==========================================
     # Task 6: Cache Management
@@ -1025,7 +1047,7 @@ class DMDServer:
     # Task 11: Batch Preparation
     # ==========================================
 
-    def _build_frames(self, ion_positions_list, beam_waist, method, N, r):
+    def _build_frames(self, ion_positions_list, beam_waist, method, N, r, s=None):
         """
         Build one DMD state per entry of ion_positions_list and log a frame table.
 
@@ -1038,13 +1060,14 @@ class DMDServer:
                 states.append(self._off_state())
                 sources.append("OFF")
                 continue
-            params = self._cache_params(method, N, r, False)
+            params = self._cache_params(method, N, r, False, s)
             cached = self._cache.get(positions, beam_waist, method, self._aberration_hash, params)
             if cached is not None:
                 states.append(cached)
                 sources.append("cache-hit")
             else:
-                states.append(self._compute_state(positions, beam_waist=beam_waist, method=method, N=N, r=r))
+                states.append(self._compute_state(positions, beam_waist=beam_waist, method=method, N=N, r=r,
+                                                  s=s))
                 sources.append("computed")
 
         logger.info("Frame table (%d frames, beam_waist=%.3g m, method=%s, aberration=%s):",
@@ -1057,7 +1080,7 @@ class DMDServer:
             logger.info("  frame[%3d] %-9s %s  %s", i, source, pos_str, _array_summary(state))
         return states, sources
 
-    def prepare_ion_sequence(self, ion_positions_list, beam_waist=15e-6, method="random", N=2000, r=10):
+    def prepare_ion_sequence(self, ion_positions_list, beam_waist=15e-6, method="random", N=None, r=10, s=None):
         """
         Compute and upload holograms for a list of ion position sets.
 
@@ -1068,7 +1091,7 @@ class DMDServer:
             An entry of (None, None) (or [(None, None)]) gives an OFF frame
             with all mirrors off.
         beam_waist : float
-        method : "ifta" or "random"
+        method : "ifta", "gradient" or "random" (N, r and s as for compute_hologram)
 
         Returns
         -------
@@ -1077,7 +1100,7 @@ class DMDServer:
         t_start = time.time()
         states = []
         states, sources = self._build_frames(
-            ion_positions_list, beam_waist, method, N, r
+            ion_positions_list, beam_waist, method, N, r, s
         )
         cache_hits = sources.count("cache-hit")
         cache_misses = sources.count("computed")
@@ -1098,7 +1121,7 @@ class DMDServer:
         }
 
     def prepare_flut_sequence(self, ion_positions_list, playback_order,
-                              beam_waist=15e-6, method="random", N=2000, r=10):
+                              beam_waist=15e-6, method="random", N=None, r=10, s=None):
         """
         Compute unique holograms, upload, and program FLUT with playback order.
 
@@ -1108,12 +1131,13 @@ class DMDServer:
             An entry of (None, None) (or [(None, None)]) gives an OFF frame
             with all mirrors off; reference its index in playback_order.
         playback_order : list of int indices into ion_positions_list
+        method, N, r, s : as for compute_hologram
         """
         t_start = time.time()
 
         # Compute unique frames
         states, sources = self._build_frames(
-            ion_positions_list, beam_waist, method, N, r
+            ion_positions_list, beam_waist, method, N, r, s
         )
         cache_hits = sources.count("cache-hit")
         n_off_frames = sources.count("OFF")

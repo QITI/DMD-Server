@@ -129,6 +129,16 @@ def test_holograms_from_positions(dmd):
     r = dmd.prepare_ion_sequence(seq, method="ifta", N=200)
     assert r["cache_hits"] == 2
     print(f"  ✓ repeated sequence served from cache -> {r}")
+    t = time.time()
+    frame = dmd.compute_hologram([(0.0, 0.0)], method="gradient", N=100)
+    state = unpack_frame(frame)
+    assert state.shape == (1600, 2560) and state.any()
+    print(f"  ✓ compute_hologram(gradient, N=100) -> {100 * state.mean():.2f}% on, {time.time() - t:.2f}s")
+    r = dmd.prepare_ion_sequence([[(0.0, 0.0)]], method="gradient", N=100)
+    assert r["cache_hits"] == 1
+    r = dmd.prepare_ion_sequence([[(0.0, 0.0)]], method="gradient", N=100, s=1.0)
+    assert r["cache_misses"] == 1, "s is part of the cache key"
+    print(f"  ✓ gradient frames cached per (N, s) -> {r}")
     dmd.halt()
 
 
