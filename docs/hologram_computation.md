@@ -6,8 +6,8 @@ Bloodstone GPU PC in simulation (DMD disconnected), so upload time to the ALP bo
 
 Repositories:
 - Hologram engine: [QITI/pySLM2-pytorch](https://github.com/QITI/pySLM2-pytorch) (fork of [QITI/pySLM2](https://github.com/QITI/pySLM2))
-  - `master`: PyTorch port (unoptimized, "PyTorch baseline" below)
-  - `ifta-speedup`: fused IFTA iteration and batched API ("PyTorch optimized" below)
+  - `master` (used by the server): fused IFTA iteration and batched API ("PyTorch optimized" below), commit `df28d13`
+  - commit `e29f3f9`: first PyTorch port without optimizations ("PyTorch baseline" below)
 - Server: this repository (`dmd_server.py`)
 
 ## 1. Summary
@@ -156,7 +156,7 @@ window -> FFT -> divide by the input profile. Measured per iteration on 2560 x 1
 | FFT | 0.29 | 0.29 |
 | **total** | **2.52** | **0.84** (= 1.676 s / 2000 iterations) |
 
-Changes (`pySLM2/_lib.py`, branch `ifta-speedup`):
+Changes (`pySLM2/_lib.py`, pySLM2-pytorch `master`):
 - One fused GPU kernel (`torch.cuda.jiterator`, compiled once at first use) computes
   `Re(F / A)` -> binarize -> `A * g` in a single pass. A CPU / 64-bit fallback does the same math with normal
   PyTorch operations. `torch.compile` was tried first but needs Triton, which is not installed on Windows.
@@ -288,10 +288,10 @@ On the GPU PC (Windows, server `.venv`), and the TensorFlow reference in WSL2 (`
 ```bash
 # in pySLM2-pytorch/benchmarks
 python ifta_study.py run --pyslm2-path <pySLM2 TF master>        --label "TF 2.21 (WSL)"     --out tf.npz
-python ifta_study.py run --pyslm2-path <pySLM2-pytorch master>    --label "PyTorch baseline"  --out torch_base.npz
-python ifta_study.py run --pyslm2-path <pySLM2-pytorch ifta-speedup> --label "PyTorch optimized" --out torch_opt.npz --batch
+python ifta_study.py run --pyslm2-path <pySLM2-pytorch at e29f3f9> --label "PyTorch baseline"  --out torch_base.npz
+python ifta_study.py run --pyslm2-path <pySLM2-pytorch master>     --label "PyTorch optimized" --out torch_opt.npz --batch
 python ifta_study.py report tf.npz torch_base.npz torch_opt.npz > ifta_study_report.md
-python gradient_prototype.py --pyslm2-path <pySLM2-pytorch ifta-speedup> --out grad.npz
+python gradient_prototype.py --pyslm2-path <pySLM2-pytorch master> --out grad.npz
 python compare_with_tensorflow.py ...   # earlier TF vs PyTorch comparison
 ```
 Server-side checks: `test_dmd_server.py` against `dmd_server.py --simulation` (all tests pass).

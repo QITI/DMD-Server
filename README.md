@@ -212,8 +212,8 @@ The continuous grating G(k) has values between 0 and 1, but DMD mirrors are bina
 ```
 
 **Performance:**
-- Random method (no iteration): IX ~ 10⁻³, computes in ~100 ms
-- IFTA (2000 iterations): IX < 10⁻⁴ within signal window, ~6 s on GPU
+- Random method (no iteration): IX ~ 10⁻³, computes in ~0.01–0.02 s on the GPU
+- IFTA (2000 iterations): IX < 10⁻⁴ within signal window, 1.7 s on the GPU (RTX 5060 Ti, pySLM2-pytorch; was ~8 s with TensorFlow). See [Hologram computation performance](#hologram-computation-performance).
 
 **Significance:** IFTA is what makes sub-10⁻⁴ intensity crosstalk possible. The `signal_window` parameter defines where beam quality is optimized — outside it, errors are uncontrolled (hence the need for the double-pass pupil for long-range suppression).
 
@@ -389,7 +389,7 @@ Single exposure: ~10³ dynamic range. To verify IX = 10⁻⁶, combine multiple 
 │  │  ┌──────────────────────────────────────────────────────────┐     │     │
 │  │  │  For each unique position:                               │     │     │
 │  │  │    Cache hit? → use cached hologram                      │     │     │
-│  │  │    Cache miss? → compute_hologram() [GPU, ~6s IFTA]      │     │     │
+│  │  │    Cache miss? → compute_hologram() [GPU, 1.7s IFTA]     │     │     │
 │  │  │                                                          │     │     │
 │  │  │  Upload all unique frames to DDR RAM [USB, ~10ms/frame]  │     │     │
 │  │  │  Program FLUT with playback_order [USB, ~1ms]            │     │     │
@@ -505,8 +505,32 @@ Single exposure: ~10³ dynamic range. To verify IX = 10⁻⁶, combine multiple 
                                     │                   │                   │
                                     ▼                   ▼                   ▼
                               Store in cache     Upload to DDR       Return to caller
-                              (hash-keyed)       (ALP SeqPut)
+                              (in memory)        (ALP SeqPut)        (packed 8 mirrors/byte)
 ```
+
+- **Cache:** in memory only (lost when the server restarts), keyed by positions, beam waist, method,
+  `N` (IFTA) or `r` (random), `double_pass` and the aberration-map hash.
+- **Returned frames** are packed: `{"shape": [1600, 2560], "bits": uint8 array}` (`numpy.packbits`, row-major).
+  sipyco sends numpy arrays as base64, so one frame is ~0.68 MB (0.008 s) instead of a ~4M-element list (9.9 s).
+  Decode with `np.unpackbits(f["bits"], count=1600*2560).reshape(f["shape"]).astype(bool)`.
+  `upload_single`, `upload_sequence` and `display_static` accept packed frames.
+
+## Hologram computation performance
+
+pySLM2 was ported from TensorFlow to PyTorch ([QITI/pySLM2-pytorch](https://github.com/QITI/pySLM2-pytorch)) because
+TensorFlow has no GPU support on native Windows after 2.10, and the server must run on Windows for the ALP DLL.
+The IFTA loop was then optimized with a fused GPU kernel. Measured on the GPU PC (RTX 5060 Ti), one 2560×1600 frame:
+
+| | TensorFlow 2.21 (WSL2) | PyTorch, unoptimized | **PyTorch, current** |
+|---|---|---|---|
+| IFTA, N = 2000 (server default) | 7.9 s | 5.0 s | **1.7 s** |
+| IFTA, N = 200 | 0.77 s | 0.51 s | **0.18 s** |
+| random (1 / 10 ions) | 0.05 / 0.23 s | 0.011 / 0.018 s | 0.011 / 0.020 s |
+
+The quality is the same for all three (1, 5 and 10 ions). It improves up to N = 2000 for 1 and 5 ions, so N = 2000
+stays the default; at N = 500 (0.43 s) the worst-case crosstalk in the window is 1.4–3× higher. Batching several frames
+into one GPU call does not help on this GPU. The full study (method, metrics, all tables, gradient-descent
+prototype, future plans) is in [`docs/hologram_computation.md`](docs/hologram_computation.md).
 
 ---
 
@@ -731,6 +755,12 @@ python dmd_server.py --port 12345       # equivalent direct invocation
 python dmd_server.py --simulation       # no hardware (development)
 ```
 
+The ALP library is loaded from `C:\Program Files\ALP-4.3\ALP-4.3 API\x64\alp4395.dll` (the ALP-4.3 installer's
+location; ALP4lib's own auto-detection looks in a different folder). Override with `--alp-lib-dir <folder>` or the
+`ALP_LIB_DIR` environment variable.
+
+Check that the GPU is used: `python -c "import torch, pySLM2; print(torch.cuda.is_available(), pySLM2.BACKEND.device)"`.
+
 ### ALP4lib bug fix (required for FLUT)
 
 ```python
@@ -759,6 +789,23 @@ sipyco_rpctool 192.168.1.XXX 12345 list-targets   # → dmd
 sipyco_rpctool 192.168.1.XXX 12345 call ping       # → True
 sipyco_rpctool 192.168.1.XXX 12345 call get_status
 ```
+
+### Run as an auto-start service (Windows)
+
+`service\dmd_service.ps1` registers a scheduled task "DMD NDSP Server" that starts the server 30 s after boot
+(as SYSTEM, no login needed, port 12345, using `.venv`) and restarts it 60 s after it exits, e.g. while the DMD
+is not connected yet. Output goes to `logs\service_console.log`. From an Administrator PowerShell in the repo:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File service\dmd_service.ps1 install    # create (starts at next boot)
+powershell -ExecutionPolicy Bypass -File service\dmd_service.ps1 start      # start now
+powershell -ExecutionPolicy Bypass -File service\dmd_service.ps1 status
+powershell -ExecutionPolicy Bypass -File service\dmd_service.ps1 disable    # pause: stop, no start at boot
+powershell -ExecutionPolicy Bypass -File service\dmd_service.ps1 enable     # resume at boot
+powershell -ExecutionPolicy Bypass -File service\dmd_service.ps1 stop | uninstall
+```
+
+The ARTIQ host needs inbound TCP 12345 allowed in the Windows Firewall.
 
 ---
 
@@ -795,11 +842,11 @@ device_db["dmd"] = {
 
 | Method | Description |
 |--------|-------------|
-| `upload_single(dmd_state)` | Upload and display one frame (static) |
-| `upload_sequence(dmd_states)` | Upload N frames, arm slave mode |
+| `upload_single(dmd_state)` | Upload and display one frame (static); packed frame or 2D array |
+| `upload_sequence(dmd_states)` | Upload N frames, arm slave mode; send packed frames over RPC (unpacked lists exceed sipyco's 4 MB request limit) |
 | `program_flut(frame_order)` | Program FLUT with arbitrary playback order |
 | `arm_slave_mode(trigger_edge)` | Arm for TTL triggers |
-| `display_static(dmd_state)` | Continuous display (alignment) |
+| `display_static(dmd_state)` | Continuous display (alignment); packed frame or 2D array |
 | `halt()` | Stop active sequence |
 
 ### Calibration & Aberration
@@ -831,7 +878,7 @@ device_db["dmd"] = {
 | `get_memory_status()` | DDR capacity/usage |
 | `get_frame_counter()` | Triggers since arm |
 | `configure_synch_output(pulse_width, polarity)` | Synch OUT BNC config |
-| `cache_status()` | Cache entries + memory |
+| `cache_status()` | Cache entries + memory (in-memory cache) |
 | `clear_cache()` | Invalidate all cached holograms |
 
 ---
@@ -917,9 +964,12 @@ class MCMRExperiment(Bloodstone_Experiment):
 # Terminal 1:
 python dmd_server.py --port 12345 --simulation
 
-# Terminal 2:
+# Terminal 2 (same machine: the test loads aberration maps from temporary files):
 python test_dmd_server.py --host localhost --port 12345
 ```
+
+The test sends frames packed and computes holograms from ion positions (`compute_hologram`, `prepare_ion_sequence`
+with IFTA, cache hits). Hologram quality and speed benchmarks are in pySLM2-pytorch (`benchmarks/ifta_study.py`).
 
 ---
 
@@ -943,7 +993,7 @@ dmd-server/
 
 ## Related Repositories
 
-- [pySLM2](https://github.com/QITI/pySLM2) — Hologram computation engine
+- [pySLM2-pytorch](https://github.com/QITI/pySLM2-pytorch) — Hologram computation engine used by this server (PyTorch port of [pySLM2](https://github.com/QITI/pySLM2))
 - [ALP4lib](https://github.com/QITI/ALP4lib) — Vialux hardware driver
 - [Bloodstone-Control-Artiq](https://github.com/QITI/Bloodstone-Control-Artiq) — Experiment control system
 - [Bloodstone_DMD](https://github.com/QITI/Bloodstone_DMD) — Experiment scripts and analysis

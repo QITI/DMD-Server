@@ -396,7 +396,7 @@ For r → ∞: approaches hard threshold. For r ~ 10: smooth transition.
 
 **Why it works:** The randomness converts structured binarization artifacts into spatially incoherent noise that spreads uniformly across the IP, rather than concentrating at specific locations. Result: IX ~ 10⁻³.
 
-**Computation time:** Single pass, no iteration. ~100 ms on GPU.
+**Computation time:** Single pass, no iteration. ~0.01–0.02 s on the GPU (RTX 5060 Ti, pySLM2-pytorch).
 
 ### 4.4 IFTA (Iterative Fourier Transform Algorithm)
 
@@ -445,15 +445,15 @@ As i increases, t goes from 0 (no binarization) to 0.5 (full binarization). The 
 
 **Result:** IX < 10⁻⁴ within D. Outside D, artifacts are uncontrolled (can be worse than random method).
 
-**Computation time:** ~6 s for 2000 iterations on GPU (vs. ~200 s on CPU).
+**Computation time:** 1.7 s for 2000 iterations on the GPU (RTX 5060 Ti, pySLM2-pytorch with fused IFTA kernel; 7.9 s with the original TensorFlow version). With TensorFlow on the CPU, 200 iterations took 25 s. See [docs/hologram_computation.md](docs/hologram_computation.md).
 
 ### 4.5 Comparison
 
 | Method | IX within window | IX outside window | Computation | Use case |
 |--------|-----------------|-------------------|-------------|----------|
 | Simple threshold | ~10⁻² | ~10⁻² | Instant | Never (testing only) |
-| Random (r=10) | ~10⁻³ | ~10⁻³ | ~100 ms | Calibration, quick tests |
-| IFTA (N=2000) | < 10⁻⁴ | ~10⁻³ | ~6 s (GPU) | Production holograms |
+| Random (r=10) | ~10⁻³ | ~10⁻³ | ~0.01–0.02 s (GPU) | Calibration, quick tests |
+| IFTA (N=2000) | < 10⁻⁴ | ~10⁻³ | 1.7 s (GPU) | Production holograms |
 
 ### 4.6 Multi-Frequency Addressing via DMD Zones + AOM
 
