@@ -31,7 +31,7 @@ dependencies = [
     "numpy >= 1.23",
     "sipyco @ git+https://git.m-labs.hk/M-Labs/sipyco.git",  # ARTIQ RPC transport (M-Labs)
     "ALP4lib",                                         # Vialux DMD driver (needs alp4395.dll at runtime)
-    "pySLM2 @ git+https://github.com/QITI/pySLM2-pytorch",  # hologram engine, PyTorch port (pulls scipy/matplotlib/torch)
+    "pySLM2 @ git+https://github.com/QITI/pySLM2-pytorch@master",  # hologram engine, PyTorch port (pulls scipy/matplotlib/torch)
 ]
 
 [project.optional-dependencies]

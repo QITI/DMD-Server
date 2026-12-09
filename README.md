@@ -659,7 +659,7 @@ edge just AFTER  a boundary:  new frame up ≈ 2×PictureTime later   (worst cas
 | `sipyco` | [M-Labs git](https://git.m-labs.hk/M-Labs/sipyco.git) | ARTIQ RPC transport (`simple_server_loop`) |
 | `ALP4lib` | PyPI / [GitHub](https://github.com/wavefrontshaping/ALP4lib) | Vialux driver; needs `alp4395.dll` at runtime |
 | `pySLM2` | [GitHub (QITI/pySLM2-pytorch)](https://github.com/QITI/pySLM2-pytorch) | hologram engine (PyTorch port of [QITI/pySLM2](https://github.com/QITI/pySLM2)); pulls in `scipy`, `matplotlib`, `torch` |
-| `torch` | [PyTorch index](https://download.pytorch.org/whl/cu128) | GPU backend; use the CUDA build (`requirements.txt` selects CUDA 12.8) |
+| `torch` | [PyTorch index](https://download.pytorch.org/whl/cu132) | GPU backend; use the CUDA build (`requirements.txt` selects CUDA 13.2) |
 | `PySpin` | Teledyne FLIR SDK | **optional** (camera/HDR); not on PyPI — install manually |
 
 The server itself only imports `numpy`, `sipyco`, `ALP4`, and `pySLM2`; `scipy`,
@@ -692,7 +692,7 @@ conda activate dmd-server
 If `pySLM2-pytorch` and `ALP4lib` are already checked out next to this repo:
 
 ```bash
-pip install torch --index-url https://download.pytorch.org/whl/cu128   # CUDA build first
+pip install torch --index-url https://download.pytorch.org/whl/cu132   # CUDA build first
 pip install -e ../pySLM2-pytorch -e ../ALP4lib
 pip install -e .
 ```

@@ -21,14 +21,16 @@ sipyco @ git+https://git.m-labs.hk/M-Labs/sipyco.git   # ARTIQ RPC transport (pr
 # Vialux DMD driver (on PyPI). Requires alp4395.dll at runtime on Windows.
 ALP4lib
 
-# GPU backend for the hologram engine: PyTorch with CUDA 12.8 (includes native
-# kernels for RTX 50-series / Blackwell GPUs). The extra index makes pip pick the
-# CUDA build instead of the CPU-only wheel from PyPI. For another CUDA version see
-# https://pytorch.org/get-started/locally/
---extra-index-url https://download.pytorch.org/whl/cu128
-torch>=2.7
+# GPU backend for the hologram engine: PyTorch with CUDA 13.2 (native kernels for
+# RTX 50-series / Blackwell GPUs; needs an NVIDIA driver supporting CUDA >= 13.2).
+# The extra index makes pip pick the CUDA build instead of the CPU-only wheel from
+# PyPI. The upper bound keeps pip from choosing a newer CPU-only PyPI release that
+# this index does not have yet; raise it together with the index when upgrading.
+# For other CUDA versions see https://pytorch.org/get-started/locally/
+--extra-index-url https://download.pytorch.org/whl/cu132
+torch>=2.7,<2.16
 # Hologram engine: PyTorch port of pySLM2 (GitHub; installs scipy, matplotlib, torch).
-pySLM2 @ git+https://github.com/QITI/pySLM2-pytorch
+pySLM2 @ git+https://github.com/QITI/pySLM2-pytorch@master
 
 # ---------------------------------------------------------------------
 # Alternative: install pySLM2 / ALP4lib from local clones present in this

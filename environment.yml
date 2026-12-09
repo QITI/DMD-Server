@@ -22,10 +22,11 @@ dependencies:
   - pip:
       - "sipyco @ git+https://git.m-labs.hk/M-Labs/sipyco.git"
       - ALP4lib
-      # PyTorch with CUDA 12.8 (GPU IFTA); pip picks the CUDA build from this index.
-      - "--extra-index-url https://download.pytorch.org/whl/cu128"
-      - "torch>=2.7"
-      - "pySLM2 @ git+https://github.com/QITI/pySLM2-pytorch"
+      # PyTorch with CUDA 13.2 (GPU IFTA); pip picks the CUDA build from this index.
+      # See requirements.txt for why torch has an upper bound.
+      - "--extra-index-url https://download.pytorch.org/whl/cu132"
+      - "torch>=2.7,<2.16"
+      - "pySLM2 @ git+https://github.com/QITI/pySLM2-pytorch@master"
       # Editable local alternative (clones in this workspace):
       # - "-e ../pySLM2-pytorch"
       # - "-e ../ALP4lib"
