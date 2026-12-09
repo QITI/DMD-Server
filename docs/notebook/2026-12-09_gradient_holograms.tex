@@ -1,0 +1,429 @@
+% Gradient-descent DMD holograms: lab-notebook update of 2026-12-09.
+% Build: pdflatex 2026-12-09_gradient_holograms.tex   (needs tikz, pgfplots, booktabs)
+\documentclass[11pt,a4paper]{article}
+\usepackage[margin=2.2cm]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{xcolor}
+\usepackage{tikz}
+\usepackage{pgfplots}
+\usepackage{hyperref}
+\usepackage{enumitem}
+\usetikzlibrary{arrows.meta,positioning,shapes.geometric,fit,backgrounds,calc}
+\usepgfplotslibrary{groupplots}
+\pgfplotsset{compat=1.17}
+\setlist{itemsep=2pt,topsep=3pt}
+
+\definecolor{ifta}{RGB}{200,80,40}
+\definecolor{ifta13}{RGB}{230,160,60}
+\definecolor{grad}{RGB}{30,110,190}
+\definecolor{boxbg}{RGB}{242,246,252}
+
+\tikzset{
+  >={Stealth[length=2.2mm]},
+  blk/.style={draw, rounded corners=2pt, fill=boxbg, align=center, minimum height=8mm, inner sep=4pt,
+              font=\small},
+  io/.style={draw, trapezium, trapezium left angle=72, trapezium right angle=108, fill=white, align=center,
+             minimum height=8mm, inner sep=3pt, font=\small},
+  dec/.style={draw, diamond, aspect=2.2, fill=white, align=center, inner sep=1pt, font=\small},
+  note/.style={font=\footnotesize\itshape, text=black!65, align=left},
+  arr/.style={->, thick},
+}
+
+\newcommand{\IX}{\mathrm{IX}}
+
+\title{Gradient-descent holograms for the DMD\\[2pt]
+       \large Bloodstone lab notebook, section 202612 --- update of 2026-12-09}
+\author{DMD server operation and optimization\\
+        \small This work was done with the help of Claude, an AI assistant.}
+\date{}
+
+\begin{document}
+\maketitle
+
+\noindent\textbf{In one sentence.} We built a second way to compute DMD holograms, the \emph{gradient} method.
+In simulation it gives up to $13\times$ less stray light at the worst pixel and 21--25\% more light in the target
+area than our IFTA default, in a third to a tenth of the time. The server can use it now, and IFTA stays the
+default.
+
+\tableofcontents
+
+%======================================================================================================
+\section{Wins in numbers}
+
+One hologram of $2560\times1600$ mirrors on the RTX~5060~Ti, standard test (15\,\textmu m spots, 50\,\textmu m
+apart, $2000\times500$\,\textmu m signal window, fixed aberration map). All values come from the simulation and are
+scored by the same float64 code.
+
+\begin{center}
+\small
+\begin{tabular}{@{}llccc@{}}
+\toprule
+ & ions & IFTA, $N=2000$ (default) & gradient, $N=500$ & change \\
+\midrule
+time per hologram & any & 1.67\,s & 0.51\,s & $3.2\times$ faster \\
+\addlinespace
+worst stray pixel $\IX_{\max}$ & 1 & $3.4\times10^{-5}$ & $5.4\times10^{-6}$ & $6\times$ lower \\
+ & 5 & $1.8\times10^{-4}$ & $1.9\times10^{-5}$ & $9\times$ lower \\
+ & 10 & $1.2\times10^{-3}$ & $8.8\times10^{-5}$ & $13\times$ lower \\
+\addlinespace
+light in window & 1 / 5 / 10 & 11.9 / 8.0 / 7.4\% & 14.5 / 10.0 / 9.1\% & $+21$ / $+25$ / $+23$\% \\
+fidelity & 1 & 0.99885 & 0.99910 & higher \\
+ & 5 & 0.99793 & 0.99891 & higher \\
+ & 10 & 0.99638 & 0.99773 & higher \\
+spot unevenness & 5 / 10 & 2.3 / 7.6\% & 1.1 / 2.4\% & $2$--$3\times$ more even \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\noindent\textbf{Time to reach today's quality} (fewest steps at which \emph{every} metric is at least as good as
+IFTA with $N=2000$, and stays so for all larger tested $N$):
+
+\begin{center}
+\small
+\begin{tabular}{@{}cccccc@{}}
+\toprule
+ions & gradient steps & time & vs IFTA-2000, $s{=}1$ & vs IFTA-2000, $s{=}1.3$ & vs TensorFlow IFTA-2000 \\
+\midrule
+1  & 500 & 0.51\,s & $3.2\times$ & $1.7\times$ ($N{=}1000$) & $16\times$ \\
+5  & 150 & 0.17\,s & $9.6\times$ & $5.1\times$ ($N{=}300$) & $47\times$ \\
+10 & 150 & 0.18\,s & $9.5\times$ & $5.1\times$ ($N{=}300$) & $47\times$ \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\begin{figure}[h]
+\centering
+\begin{tikzpicture}
+\begin{groupplot}[group style={group size=3 by 1, horizontal sep=12mm, y descriptions at=edge left},
+  width=0.345\textwidth, height=5.2cm, ymode=log, xmin=0, xmax=1.8, xlabel={time [s]},
+  grid=major, grid style={black!12}, tick label style={font=\scriptsize}, label style={font=\small},
+  title style={font=\small}, ymin=1e-6, ymax=6e-3]
+\nextgroupplot[title={1 ion}, ylabel={worst pixel $\IX_{\max}$},
+  legend to name=qtlegend, legend columns=3, legend style={font=\scriptsize, draw=none}]
+\addplot[ifta, thick, mark=square*] coordinates {(0.181,1.89e-4) (0.428,7.46e-5) (0.842,3.72e-5) (1.669,3.38e-5)};
+\addlegendentry{IFTA, $s=1$ (default)}
+\addplot[ifta13, thick, mark=triangle*] coordinates {(0.179,1.24e-4) (0.427,3.89e-5) (0.840,2.28e-5) (1.665,1.42e-5)};
+\addlegendentry{IFTA, $s=1.3$}
+\addplot[grad, thick, mark=*] coordinates {(0.118,7.64e-5) (0.169,1.82e-5) (0.219,1.55e-5) (0.317,1.11e-5) (0.514,5.44e-6) (1.008,2.71e-6)};
+\addlegendentry{gradient, $s=1.3$}
+\nextgroupplot[title={5 ions}]
+\addplot[ifta, thick, mark=square*] coordinates {(0.185,1.96e-3) (0.431,5.52e-4) (0.845,2.51e-4) (1.671,1.82e-4)};
+\addplot[ifta13, thick, mark=triangle*] coordinates {(0.182,1.39e-3) (0.429,3.06e-4) (0.841,1.67e-4) (1.663,9.59e-5)};
+\addplot[grad, thick, mark=*] coordinates {(0.121,4.87e-4) (0.174,7.42e-5) (0.222,4.12e-5) (0.325,2.82e-5) (0.519,1.92e-5) (1.012,2.11e-5)};
+\nextgroupplot[title={10 ions}]
+\addplot[ifta, thick, mark=square*] coordinates {(0.189,3.55e-3) (0.437,1.73e-3) (0.851,1.17e-3) (1.681,1.19e-3)};
+\addplot[ifta13, thick, mark=triangle*] coordinates {(0.187,2.55e-3) (0.435,8.78e-4) (0.846,5.23e-4) (1.667,5.25e-4)};
+\addplot[grad, thick, mark=*] coordinates {(0.126,7.67e-4) (0.177,1.23e-4) (0.226,1.12e-4) (0.326,9.34e-5) (0.522,8.83e-5) (1.016,1.06e-4)};
+\end{groupplot}
+\end{tikzpicture}\\[2mm]
+\pgfplotslegendfromname{qtlegend}
+\caption{Worst-pixel crosstalk against computation time. IFTA points: $N=200,500,1000,2000$; gradient points:
+$N=100,150,200,300,500,1000$. Lower and further left is better.}
+\end{figure}
+
+\noindent\textbf{A free improvement for IFTA.} IFTA also gets better when it aims for $1.3\times$ the field of the
+grey-scale pattern (its parameter $s$, normally 1). For 5 ions at $N=2000$, $\IX_{\max}$ halves
+($1.8\times10^{-4}\to9.6\times10^{-5}$) and the window gets 16\% more light, at the same run time.
+
+%======================================================================================================
+\section{Trade-offs: which method when}
+
+\begin{center}
+\small
+\begin{tabular}{@{}>{\raggedright}p{0.38\textwidth}>{\raggedright}p{0.2\textwidth}p{0.34\textwidth}@{}}
+\toprule
+situation & method & reason \\
+\midrule
+normal running, known-good results & IFTA, $N=2000$ & tested on the real setup; reference \\
+lowest neighbour crosstalk, more light & gradient, $N=500$ & $6$--$13\times$ lower $\IX_{\max}$, $\sim$20\% more light \\
+many new frames, time matters & gradient, $N=150$--$300$ & IFTA-2000 quality (5--10 ions) in 0.17--0.33\,s \\
+quick look, quality unimportant & random & 0.01--0.02\,s \\
+10 or more ions & gradient, $s=1.5$--$1.6$ & best $s$ grows with the number of spots \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\begin{figure}[h]
+\centering
+\begin{tikzpicture}[node distance=7mm and 9mm]
+\node[blk] (start) {new set of holograms};
+\node[dec, below=of start] (hw) {checked on\\the ions yet?};
+\node[blk, right=14mm of hw, fill=ifta!15] (ifta) {IFTA, $N=2000$\\(default, $\approx$1.7\,s)};
+\node[dec, below=of hw] (q) {need lowest\\crosstalk?};
+\node[blk, right=14mm of q, fill=grad!15] (g500) {gradient, $N=500$\\($\approx$0.5\,s)};
+\node[dec, below=of q] (fast) {many frames,\\time matters?};
+\node[blk, right=14mm of fast, fill=grad!15] (g150) {gradient, $N=150$--$300$\\(0.17--0.33\,s)};
+\node[blk, below=of fast, fill=ifta!15] (ifta2) {IFTA, $N=2000$, try $s=1.3$};
+\draw[arr] (start) -- (hw);
+\draw[arr] (hw) -- node[above, font=\scriptsize]{no} (ifta);
+\draw[arr] (hw) -- node[left, font=\scriptsize]{yes} (q);
+\draw[arr] (q) -- node[above, font=\scriptsize]{yes} (g500);
+\draw[arr] (q) -- node[left, font=\scriptsize]{no} (fast);
+\draw[arr] (fast) -- node[above, font=\scriptsize]{yes} (g150);
+\draw[arr] (fast) -- node[left, font=\scriptsize]{no} (ifta2);
+\node[note, right=4mm of g500] {+ for $\ge10$ ions:\\ \ \ $s=1.5$--$1.6$};
+\end{tikzpicture}
+\caption{Suggested choice. ``Checked on the ions'' refers to the gradient method: until its holograms have been
+measured on the camera and the ions, IFTA stays the safe choice.}
+\end{figure}
+
+\noindent\textbf{What the gradient method costs.}
+\begin{itemize}
+\item \textbf{Not yet checked on the real setup.} Everything here is simulation.
+\item \textbf{Single ions need more steps:} 500 (0.5\,s) to beat IFTA-2000. Against IFTA with $s=1.3$ it needs
+  1000 steps (1.0\,s), and fidelity and mean crosstalk are then only equal, within noise. $\IX_{\max}$ is $5\times$
+  lower and the light 16\% higher.
+\item \textbf{No gain beyond 500 steps} for 5 and 10 ions.
+\item \textbf{Sensitive to rounding:} a 0.7\% change of the learning rate moves the 1-ion fidelity at 200 steps
+  between 0.9951 and 0.9963. Differences in the 4th digit are noise.
+\item \textbf{$s$ too high breaks it}: past $\approx1.4$ for 1 ion and $\approx1.5$ for 5 ions. The default 1.3
+  was safe in every tested case.
+\item 436\,MB of GPU memory per frame (IFTA: 372\,MB). One step costs 0.99\,ms against 0.84\,ms for an IFTA round.
+  The method wins because it needs far fewer steps.
+\end{itemize}
+
+%======================================================================================================
+\section{The problem both methods solve}
+
+The input beam $A(\mathbf{r})$ (amplitude and aberration phase at the DMD) is modulated by the binary mirror
+pattern $h(\mathbf{r})\in\{0,1\}$. The lens maps the DMD to the ion plane by a Fourier transform, so the field
+there is
+\begin{equation}
+  g = \mathcal{F}^{-1}\{A\,h\}.
+\end{equation}
+The \emph{ideal} grey-scale grating $h_{\rm id} = a\,\bigl(\tfrac12\cos(\mathbf{k}_g\!\cdot\!\mathbf{r} - \Delta\phi)
++ \tfrac12\bigr)$ sends the wanted field $P=\mathcal{F}^{-1}\{A h_{\rm id}\}$ into the first diffraction order.
+Both methods search for a binary $h$ whose field matches $P$ inside the signal window $W$. Outside $W$ the light is
+not controlled. The pattern is scored inside $W$ with $c=\langle P,g\rangle/\langle P,P\rangle$ (best complex
+scale):
+\begin{align}
+  \text{fidelity} &= \frac{|\langle P,g\rangle|^2}{\langle P,P\rangle\langle g,g\rangle}, &
+  \IX(\mathbf{r}) &= \frac{|g-cP|^2}{\max|cP|^2}, &
+  \text{eff} &= \frac{\sum_W |g|^2}{\sum |g|^2}.
+\end{align}
+
+%======================================================================================================
+\section{IFTA (current default)}
+
+\begin{figure}[h]
+\centering
+\begin{tikzpicture}[node distance=6mm and 10mm]
+\node[blk] (bin) {binarize $h$ with threshold window\\ $[\,\ell_i,\,1-\ell_i\,]$, $\ell_i = \tfrac{i+1}{2N}$};
+\node[blk, right=of bin] (ifft) {$g=\mathcal{F}^{-1}\{A h\}$\\(full 2D FFT)};
+\node[blk, below=of ifft] (corr) {inside $W$: $g\leftarrow sP$\\outside: keep $g$};
+\node[blk, left=of corr] (fft) {$h \leftarrow \mathrm{Re}\bigl(\mathcal{F}\{g\}/A\bigr)$\\(full 2D FFT)};
+\draw[arr] (bin) -- (ifft);
+\draw[arr] (ifft) -- (corr);
+\draw[arr] (corr) -- (fft);
+\draw[arr] (fft) -- node[left, font=\scriptsize]{$i{+}1$} (bin);
+\node[io, above=6mm of bin] (in) {start: $h=h_{\rm id}$};
+\draw[arr] (in) -- (bin);
+\node[io, right=10mm of ifft] (out) {after $N$ rounds:\\$h>\tfrac12$};
+\draw[arr, dashed] (ifft) -- (out);
+\end{tikzpicture}
+\caption{One IFTA round (0.84\,ms with the fused kernel). The binarization becomes stricter every round, so the
+schedule is tied to $N$ and the loop cannot be stopped early.}
+\end{figure}
+
+IFTA never evaluates how wrong the current pattern is. It projects back and forth between ``binary'' and ``right
+field in the window''. Quality keeps improving up to $N\approx2000$.
+
+%======================================================================================================
+\section{The gradient method}
+
+\subsection{Idea}
+Give each mirror a continuous dial $\theta$ and let the mirror value be $h=\sigma(\theta/T)$ (logistic sigmoid).
+At high temperature $T$ the mirrors can be grey. As $T\to0$ every mirror is pushed to 0 or 1
+(Fig.~\ref{fig:sigmoid}). Minimize a loss that measures exactly what we care about, with gradient steps, while
+cooling $T$. At the end, mirrors with $\theta>0$ are on.
+
+\begin{figure}[h]
+\centering
+\begin{tikzpicture}
+\begin{axis}[width=0.46\textwidth, height=5cm, xmin=-3, xmax=3, ymin=-0.05, ymax=1.05, xlabel={$\theta$},
+  ylabel={$h=\sigma(\theta/T)$}, legend pos=north west, legend style={font=\scriptsize}, samples=200,
+  grid=major, grid style={black!12}, tick label style={font=\scriptsize}]
+\addplot[grad!40, thick, domain=-3:3] {1/(1+exp(-x/1))}; \addlegendentry{$T=1$ (start)}
+\addplot[grad!70, thick, domain=-3:3] {1/(1+exp(-x/0.2))}; \addlegendentry{$T=0.2$}
+\addplot[grad, very thick, domain=-3:3] {1/(1+exp(-x/0.02))}; \addlegendentry{$T=0.02$}
+\end{axis}
+\end{tikzpicture}\hfill
+\begin{tikzpicture}
+\begin{axis}[width=0.48\textwidth, height=5cm, xmin=0, xmax=1, ymode=log, xlabel={step $k/N$},
+  ylabel={value}, legend pos=south west, legend style={font=\scriptsize}, samples=100,
+  grid=major, grid style={black!12}, tick label style={font=\scriptsize}]
+\addplot[grad, very thick, domain=0:1] {1.0*(0.003/1.0)^x}; \addlegendentry{temperature $T$, 1 to 0.003}
+\addplot[ifta, very thick, dashed, domain=0:1] {0.15*(0.05/0.15)^x}; \addlegendentry{learning rate, 0.15 to 0.05}
+\end{axis}
+\end{tikzpicture}
+\caption{Left: the relaxed mirror value for falling temperature. Right: geometric schedules over the $N$ steps.}
+\label{fig:sigmoid}
+\end{figure}
+
+\subsection{The loss}
+With the target scale $s$ (default 1.3), the window mean $\langle\cdot\rangle_W$, $\mathrm{peak}=\max_W|sP|^2$ and
+the best-fit residual $e_c = g - cP$:
+\begin{equation}
+  L = K\Bigl[\;\underbrace{\Bigl\langle \frac{|g-sP|^2}{\mathrm{peak}}\Bigr\rangle_W}_{\text{match the target}}
+      \;+\;\alpha\,\underbrace{\Bigl\langle \IX^{\,q}\Bigr\rangle_W^{1/q}}_{\text{soft worst pixel}}\;\Bigr],
+  \qquad \IX=\frac{|e_c|^2}{\mathrm{peak}},\quad \alpha=0.1,\ q=4 .
+\end{equation}
+$K$ is a constant that makes the first term equal to $\|g-sP\|^2/\|sP\|^2$ (it keeps Adam's $\epsilon$
+negligible). The $q$-norm weighs large errors much more than small ones, and for $q\to\infty$ it becomes the worst
+pixel. It is computed as $m\,\langle(\IX/m)^q\rangle^{1/q}$ with $m=\max\IX$ so that $\IX^q$ cannot underflow in
+float32.
+
+\paragraph{Why $s=1.3$?} A binary grating can diffract more light into the first order than the sinusoidal
+grey-scale one (up to $4/\pi\approx1.27$ in amplitude at 50\% duty cycle). Aiming above 1 uses that headroom: more
+light in the window and a more accurate fit. Past a limit the pattern cannot deliver and quality collapses. The
+limit grows with the number of spots (best: 1.3 for 1 ion, 1.45 for 5, 1.6 for 10).
+
+\paragraph{Why the best-fit residual for the worst-pixel term?} Against the fixed target $sP$ the largest
+``errors'' are a global brightness mismatch at the spot peaks. Pushing on those made results worse (10 ions:
+fidelity 0.9924 instead of 0.9986). After the best complex scale, the same definition as the IX metric, the term
+targets the real stray light and lowered $\IX_{\max}$ about $10\times$.
+
+\subsection{Gradient and update}
+The loss depends on $h$ only through the window field $g_W = M(Ah)$, where $M$ is the inverse FFT restricted to
+$W$. With $E = 2\,\partial L/\partial \bar g_W$ (computed analytically on the small window array),
+\begin{equation}
+  \frac{\partial L}{\partial h} = \mathrm{Re}\bigl(\bar A\cdot M^{H}E\bigr),\qquad
+  \frac{\partial L}{\partial \theta} = \frac{\partial L}{\partial h}\;\frac{h(1-h)}{T}.
+\end{equation}
+For the worst-pixel term, $E$ includes the dependence of $c$ on $g$:
+$E_q = \frac{2K}{\mathrm{peak}}\bigl(w\,e_c - P\,\langle P, w\,e_c\rangle/\langle P,P\rangle\bigr)$ with
+$w=\partial L_q/\partial\IX$. Both terms were checked against automatic differentiation. Adam (momentum 0.9,
+second moment 0.999) updates $\theta$, and the start is $\theta=\mathrm{logit}(h_{\rm id})$.
+
+\begin{figure}[h]
+\centering
+\begin{tikzpicture}[node distance=6mm and 8mm]
+\node[io] (in) {input beam $A$, target spots,\\signal window $W$};
+\node[blk, below=of in] (ideal) {ideal grey grating $h_{\rm id}$,\\target $sP = s\,M(A h_{\rm id})$};
+\node[blk, below=of ideal] (init) {$\theta \leftarrow \mathrm{logit}(h_{\rm id})$,\quad Adam state $m=v=0$};
+\node[blk, below=10mm of init, fill=grad!12] (fwd) {\textbf{1. forward}\\$g_W = M(A\,\sigma(\theta/T_k))$\\[1pt]
+  \footnotesize GEMM + 65-row FFT};
+\node[blk, right=of fwd, fill=grad!12] (lg) {\textbf{2. window loss gradient}\\$E = 2\,\partial L/\partial\bar g_W$\\[1pt]
+  \footnotesize $\sim$20 tiny kernels, one CUDA graph};
+\node[blk, below=of lg, fill=grad!12] (adj) {\textbf{3. adjoint}\\$Z = M^H E$\\[1pt]\footnotesize FFT + GEMM (TF32)};
+\node[blk, left=of adj, fill=grad!12] (adam) {\textbf{4. fused kernel}\\$\partial L/\partial\theta$, Adam step,\\
+  next $A\,\sigma(\theta/T_{k+1})$};
+\draw[arr] (in) -- (ideal);
+\draw[arr] (ideal) -- (init);
+\draw[arr] (init) -- (fwd);
+\draw[arr] (fwd) -- (lg);
+\draw[arr] (lg) -- (adj);
+\draw[arr] (adj) -- (adam);
+\draw[arr] (adam.west) -- ($(fwd.west |- adam.west)+(-8mm,0)$) |- node[pos=0.25, left, font=\scriptsize]{$k{+}1$, cool $T$} (fwd.west);
+\begin{scope}[on background layer]
+\node[draw=grad, dashed, rounded corners, fit=(fwd)(lg)(adj)(adam), inner sep=4mm,
+      label={[font=\footnotesize, text=grad]above right:{$N$ steps, 0.99\,ms each}}] (loop) {};
+\end{scope}
+\node[io, below=10mm of adam] (out) {binary hologram $h=[\theta>0]$};
+\draw[arr] (adam) -- (out);
+\end{tikzpicture}
+\caption{Flow of the gradient method (\texttt{pySLM2/\_lib.py}, \texttt{\_calculate\_dmd\_grating\_gradient}).}
+\end{figure}
+
+%======================================================================================================
+\section{Making it fast}
+
+\subsection{Only the window is transformed}
+The window covers 65 of the 1600 rows and 420 of the 2560 columns. A full 2D FFT computes all 4.1 million output
+pixels; we need 27\,300. The forward map is split into a $y$ part, computed only for the 65 window rows as one
+matrix product with those rows of the inverse DFT matrix, and an $x$ FFT of the 65 rows. The adjoint runs the
+same steps transposed.
+
+\begin{figure}[h]
+\centering
+\begin{tikzpicture}[x=1mm,y=1mm]
+\draw[fill=grad!8] (0,0) rectangle (32,20);
+\node[font=\scriptsize, align=center] at (16,10) {$A\,h$\\$1600\times2560$};
+\node[font=\scriptsize] at (16,-3) {DMD plane};
+\draw[arr] (34,10) -- node[above, font=\scriptsize, align=center]{$D_y$ ($65\times1600$)\\GEMM} (54,10);
+\draw[fill=grad!8] (56,8) rectangle (88,12);
+\node[font=\scriptsize] at (72,15) {$65\times2560$};
+\draw[arr] (90,10) -- node[above, font=\scriptsize, align=center]{FFT along $x$\\65 rows} (110,10);
+\draw[black!40] (112,0) rectangle (144,20);
+\draw[fill=grad!35] (120,8) rectangle (126,12);
+\node[font=\scriptsize, align=center] at (128,-3) {window $65\times420$ of the ion plane};
+\draw[black!40, dashed] (56,12) -- (112,20);
+\draw[black!40, dashed] (56,8) -- (112,0);
+\end{tikzpicture}
+\caption{Pruned forward transform. The adjoint is $Z = D_y^{H}\,\mathrm{FFT}_x(\text{embed}(E))/n_x$.}
+\end{figure}
+
+\subsection{Other steps}
+\begin{itemize}
+\item \textbf{Analytic gradient} instead of autograd: the small window array gets a closed-form gradient, and one
+  adjoint transform carries it to all mirrors.
+\item \textbf{One fused GPU kernel per step} (\texttt{torch.cuda.jiterator}) computes the gradient for
+  $\theta$, the Adam update and the next modulated profile in one pass. Real and imaginary parts are separate
+  float32 planes (48 bytes per pixel, no padding).
+\item \textbf{CUDA graph} for the $\sim$20 tiny window-loss kernels. Before this, the CPU spent 1.1\,ms per step
+  launching kernels.
+\item \textbf{TF32 only in the adjoint GEMM.} It only affects the step direction; the field model stays in full
+  float32.
+\end{itemize}
+
+\begin{figure}[h]
+\centering
+\begin{tikzpicture}
+\begin{axis}[xbar, width=0.8\textwidth, height=5.6cm, xmin=0, xmax=4.2, xlabel={ms per step ($2560\times1600$)},
+  symbolic y coords={IFTA round,+ CUDA graph,+ float32 planes,+ TF32 adjoint,analytic + pruned + fused,autograd prototype},
+  ytick={IFTA round,+ CUDA graph,+ float32 planes,+ TF32 adjoint,analytic + pruned + fused,autograd prototype}, y dir=reverse, nodes near coords, nodes near coords align={horizontal},
+  every node near coord/.append style={font=\scriptsize}, tick label style={font=\scriptsize},
+  bar width=3.2mm, bar shift=0pt, enlarge y limits=0.12]
+\addplot[fill=grad!60, draw=grad] coordinates {(3.7,autograd prototype) (1.38,analytic + pruned + fused)
+  (1.23,+ TF32 adjoint) (1.17,+ float32 planes) (0.99,+ CUDA graph)};
+\addplot[fill=ifta!60, draw=ifta] coordinates {(0.84,IFTA round)};
+\end{axis}
+\end{tikzpicture}
+\caption{Cost of one step. In the final version: fused kernel 0.49\,ms (at the memory bandwidth), forward GEMM
+0.27\,ms, adjoint GEMM 0.15\,ms, rest 0.06\,ms.}
+\end{figure}
+
+%======================================================================================================
+\section{What was tried and not kept}
+\begin{center}
+\small
+\begin{tabular}{@{}>{\raggedright}p{0.4\textwidth}p{0.52\textwidth}@{}}
+\toprule
+idea & result \\
+\midrule
+final temperature 0.02 (prototype) & loss $5\times$ higher after thresholding; now 0.003 \\
+Lion optimizer & 10 ions: fidelity 0.995 vs 0.998 with Adam \\
+Adam without momentum & 5 ions, 200 steps: fidelity 0.991--0.993 vs 0.998 \\
+penalty on total light & no change in efficiency; $\IX_{\max}$ up to $3\times$ worse \\
+start from $s\cdot h_{\rm id}$ & less light in the window \\
+TF32 forward transform & 10\% faster, no quality gain; kept float32 \\
+bf16 gradient & slower (mixed-type kernel not vectorized) \\
+worst-pixel term on $g-sP$ & worse (see Sec.~5.2) \\
+refine an IFTA-200 result (prototype) & fidelity 0.93--0.98 \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+%======================================================================================================
+\section{Server changes and next steps}
+\begin{itemize}
+\item The server methods \texttt{compute\_hologram}, \texttt{prepare\_ion\_sequence} and
+  \texttt{prepare\_flut\_sequence} accept \texttt{method="gradient"} ($N=500$, $s=1.3$ by default) and $s$ for IFTA ($N=2000$, $s=1$ unchanged). $N$ and $s$
+  are part of the cache key. Unknown method names raise an error.
+\item Next: measure both methods on the camera and on the ions (neighbour crosstalk); try IFTA with $s=1.3$; choose
+  $s$ from the number of spots (6--13\% more light for 5--10 ions).
+\end{itemize}
+
+\noindent\textbf{Details:}
+\begin{itemize}
+\item DMD-Server: \texttt{docs/hologram\_computation.md}, Section 5
+\item pySLM2-pytorch: \texttt{benchmarks/results/gradient\_method.md}
+\item all tables: \texttt{benchmarks/results/gradient\_study\_report.md}
+\item raw logs: \texttt{benchmarks/results/grad\_log/}
+\end{itemize}
+
+\end{document}
