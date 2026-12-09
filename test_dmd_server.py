@@ -4,14 +4,32 @@ Integration test for the DMD NDSP Server.
 Run the server first:
     python dmd_server.py --port 12345 --simulation
 
-Then run this test:
+Then run this test (on the same machine: aberration maps are loaded from temporary files):
     python test_dmd_server.py [--host localhost] [--port 12345]
+
+Frames are sent packed (8 mirrors per byte, see pack_frame in dmd_server.py); unpacked
+frames as nested lists exceed sipyco's 4 MB request limit.
 """
 
 import argparse
+import os
+import tempfile
+import time
 import numpy as np
 import time
 from sipyco.pc_rpc import Client
+
+
+def pack_frame(state):
+    """Same format as dmd_server.pack_frame."""
+    state = np.asarray(state, dtype=bool)
+    return {"shape": list(state.shape), "bits": np.packbits(state)}
+
+
+def unpack_frame(frame):
+    shape = tuple(frame["shape"])
+    return np.unpackbits(np.asarray(frame["bits"], dtype=np.uint8),
+                         count=shape[0] * shape[1]).reshape(shape).astype(bool)
 
 
 def test_connectivity(dmd):
@@ -56,7 +74,7 @@ def test_static_display(dmd):
     # Display a pattern
     state = np.zeros((1600, 2560), dtype=bool)
     state[700:900, 1200:1400] = True  # center block
-    dmd.display_static(state.tolist())
+    dmd.display_static(pack_frame(state))
     print("  ✓ display_static(pattern) accepted")
 
     # Halt
@@ -70,10 +88,11 @@ def test_aberration_maps(dmd):
     """Test aberration map management."""
     print("\n[TEST] Aberration Maps...")
 
-    # Set fake aberration maps directly
-    phi_z = np.random.randn(1600, 2560).tolist()
-    phi_f = np.random.randn(1600, 2560).tolist()
-    dmd.set_aberration_maps(phi_z, phi_f)
+    # Fake aberration maps, loaded from files (full float maps exceed the 4 MB request limit)
+    d = tempfile.mkdtemp(prefix="dmd_test_")
+    np.save(os.path.join(d, "phi0.npy"), 0.1 * np.random.randn(1600, 2560))
+    np.save(os.path.join(d, "phi1.npy"), np.zeros((1600, 2560)))
+    dmd.load_aberration_maps(os.path.join(d, "phi0.npy"), os.path.join(d, "phi1.npy"))
 
     info = dmd.get_aberration_info()
     assert info['loaded'] == True
@@ -95,6 +114,24 @@ def test_cache(dmd):
     print("  ✓ clear_cache() works")
 
 
+def test_holograms_from_positions(dmd):
+    """Compute holograms on the server from ion positions (the normal ARTIQ use)."""
+    print("\n[TEST] Holograms from positions...")
+    t = time.time()
+    frame = dmd.compute_hologram([(0.0, 0.0)], method="random")
+    state = unpack_frame(frame)
+    assert state.shape == (1600, 2560) and state.any()
+    print(f"  ✓ compute_hologram (packed) -> {state.shape}, {100 * state.mean():.2f}% on, {time.time() - t:.2f}s")
+    seq = [[(0.0, 0.0)], [(-50e-6, 0.0), (50e-6, 0.0)], [(None, None)]]
+    r = dmd.prepare_ion_sequence(seq, method="ifta", N=200)
+    assert r["n_frames"] == 3 and r["n_off_frames"] == 1
+    print(f"  ✓ prepare_ion_sequence(ifta, N=200) -> {r}")
+    r = dmd.prepare_ion_sequence(seq, method="ifta", N=200)
+    assert r["cache_hits"] == 2
+    print(f"  ✓ repeated sequence served from cache -> {r}")
+    dmd.halt()
+
+
 def test_upload_sequence(dmd):
     """Test sequence upload."""
     print("\n[TEST] Upload Sequence...")
@@ -104,7 +141,7 @@ def test_upload_sequence(dmd):
     for i in range(3):
         state = np.zeros((1600, 2560), dtype=bool)
         state[i * 100:(i + 1) * 100, :] = True
-        frames.append(state.tolist())
+        frames.append(pack_frame(state))
 
     result = dmd.upload_sequence(frames)
     print(f"  Result: {result}")
@@ -125,7 +162,7 @@ def test_flut(dmd):
     for i in range(3):
         state = np.zeros((1600, 2560), dtype=bool)
         state[i * 100:(i + 1) * 100, :] = True
-        frames.append(state.tolist())
+        frames.append(pack_frame(state))
     dmd.upload_sequence(frames)
 
     # Program FLUT with non-linear order
@@ -219,6 +256,7 @@ def main():
         test_static_display(dmd)
         test_aberration_maps(dmd)
         test_cache(dmd)
+        test_holograms_from_positions(dmd)
         test_upload_sequence(dmd)
         test_flut(dmd)
         test_secondary_grating(dmd)

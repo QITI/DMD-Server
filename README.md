@@ -670,6 +670,9 @@ The server itself only imports `numpy`, `sipyco`, `ALP4`, and `pySLM2`; `scipy`,
 > the RTX 5060 Ti. The server must run on Windows because of the Vialux ALP DLL, so
 > pySLM2 was ported to PyTorch, which supports CUDA natively on Windows. Details and a
 > TensorFlow comparison are in the [pySLM2-pytorch README](https://github.com/QITI/pySLM2-pytorch).
+> The migration and the hologram speed-up study (iterations, fused IFTA, batching, frame
+> compression, algorithm search, all measured results) are documented in
+> [`docs/hologram_computation.md`](docs/hologram_computation.md).
 
 ### Option A — pip + virtualenv (recommended)
 
@@ -786,7 +789,7 @@ device_db["dmd"] = {
 |--------|-------------|
 | `prepare_flut_sequence(positions_list, playback_order, beam_waist, method)` | Compute + upload + FLUT in one call |
 | `prepare_ion_sequence(positions_list, beam_waist, method)` | Compute + upload (linear sequence) |
-| `compute_hologram(positions, beam_waist, method, N, r, double_pass)` | Compute single hologram |
+| `compute_hologram(positions, beam_waist, method, N, r, double_pass, packed=True)` | Compute single hologram; returns a packed frame `{"shape", "bits"}` (8 mirrors/byte), `packed=False` for a nested list |
 
 ### Frame & Sequence Control
 
@@ -931,6 +934,8 @@ dmd-server/
 ├── requirements.txt      # pip runtime dependencies
 ├── environment.yml       # conda environment
 ├── preliminary_test/     # standalone DMD↔PC connection tests (upload + FLUT)
+├── docs/hologram_computation.md  # PyTorch migration + hologram speed-up study and results
+├── service/              # auto-start scheduled task (dmd_service.ps1, run_dmd_server.ps1)
 ├── theory.md             # full optical theory
 ├── DMD_Documentation.tex # combined LaTeX document
 └── README.md             # This file

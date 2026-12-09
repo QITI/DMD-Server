@@ -135,6 +135,25 @@ def _array_summary(a):
     return f"array(shape={a.shape}, dtype={a.dtype}, md5={digest})"
 
 
+def pack_frame(state):
+    """Pack a binary DMD frame for RPC: 8 mirrors per byte (numpy.packbits, row-major, MSB first).
+
+    Returns {"shape": [Ny, Nx], "bits": uint8 array}. sipyco sends numpy arrays as base64, so a
+    2560x1600 frame travels as ~0.68 MB instead of a ~4M-element JSON list of booleans.
+    """
+    state = np.asarray(state, dtype=bool)
+    return {"shape": list(state.shape), "bits": np.packbits(state)}
+
+
+def unpack_frame(frame):
+    """Inverse of pack_frame. Also accepts a plain 2D array or nested list (returned as bool array)."""
+    if isinstance(frame, dict) and "bits" in frame:
+        shape = tuple(int(n) for n in frame["shape"])
+        bits = np.asarray(frame["bits"], dtype=np.uint8)
+        return np.unpackbits(bits, count=shape[0] * shape[1]).reshape(shape).astype(bool)
+    return np.asarray(frame, dtype=bool)
+
+
 def _looks_like_image(v):
     """True for nested lists that are really 2D frames (e.g. dmd_state sent over RPC)."""
     try:
@@ -296,16 +315,18 @@ class HologramCache:
     def __init__(self):
         self._store = {}
 
-    def _make_key(self, positions, beam_waist, method, aberration_hash):
+    def _make_key(self, positions, beam_waist, method, aberration_hash, params=()):
+        # params: the method parameters that change the hologram (e.g. N for "ifta", r for
+        # "random", double_pass), so different settings never return each other's frames.
         pos_tuple = tuple(sorted(tuple(p) for p in positions))
-        return (pos_tuple, beam_waist, method, aberration_hash)
+        return (pos_tuple, beam_waist, method, aberration_hash, tuple(params))
 
-    def get(self, positions, beam_waist, method, aberration_hash):
-        key = self._make_key(positions, beam_waist, method, aberration_hash)
+    def get(self, positions, beam_waist, method, aberration_hash, params=()):
+        key = self._make_key(positions, beam_waist, method, aberration_hash, params)
         return self._store.get(key, None)
 
-    def put(self, positions, beam_waist, method, aberration_hash, state):
-        key = self._make_key(positions, beam_waist, method, aberration_hash)
+    def put(self, positions, beam_waist, method, aberration_hash, state, params=()):
+        key = self._make_key(positions, beam_waist, method, aberration_hash, params)
         self._store[key] = state
 
     def clear(self):
@@ -572,7 +593,7 @@ class DMDServer:
         if dmd_state is None:
             dmd_state = np.zeros((self._resolution[1], self._resolution[0]), dtype=bool)
         else:
-            dmd_state = np.asarray(dmd_state, dtype=bool)
+            dmd_state = unpack_frame(dmd_state)
 
         self._alp.SeqAlloc(nbImg=1, bitDepth=1)
         self._alp.SeqControl(ALP_BIN_MODE, ALP_BIN_UNINTERRUPTED)
@@ -704,7 +725,7 @@ class DMDServer:
     # ==========================================
 
     def compute_hologram(self, positions, beam_waist=15e-6, method="random",
-                         N=2000, r=10, double_pass=False):
+                         N=2000, r=10, double_pass=False, packed=True):
         """
         Compute a binary hologram for the given ion positions.
 
@@ -716,16 +737,26 @@ class DMDServer:
         N : int, IFTA iterations
         r : int, random method steepness
         double_pass : bool, use DLP9000_FP variant
+        packed : bool
+            True (default): return the frame packed 8 mirrors per byte,
+            {"shape": [1600, 2560], "bits": uint8 array} (see pack_frame).
+            Decode with np.unpackbits(f["bits"], count=1600*2560).reshape(f["shape"]).astype(bool).
+            False: return a nested list of bools (slow: ~4M elements over RPC).
 
         Returns
         -------
-        dmd_state : list (flattened bool array, serialized for RPC)
+        dmd_state : dict (packed=True) or nested list of bool (packed=False)
 
         If positions is (None, None) (or [(None, None)]), returns the OFF
         state with all mirrors off.
         """
+        state = self._compute_state(positions, beam_waist, method, N, r, double_pass)
+        return pack_frame(state) if packed else state.tolist()
+
+    def _compute_state(self, positions, beam_waist=15e-6, method="random", N=2000, r=10, double_pass=False):
+        """Compute (or fetch from the cache) one hologram as an (Ny, Nx) bool array."""
         if self._is_off_frame(positions):
-            return self._off_state().tolist()
+            return self._off_state()
 
         if not PYSLM2_AVAILABLE:
             raise RuntimeError("pySLM2 not available. Cannot compute holograms.")
@@ -734,9 +765,10 @@ class DMDServer:
             raise RuntimeError("Aberration maps not loaded. Call load_aberration_maps() first.")
 
         # Check cache
-        cached = self._cache.get(positions, beam_waist, method, self._aberration_hash)
+        params = self._cache_params(method, N, r, double_pass)
+        cached = self._cache.get(positions, beam_waist, method, self._aberration_hash, params)
         if cached is not None:
-            return cached.tolist()
+            return cached
 
         # Build input profile with aberration correction
         if double_pass and self._phi_second is not None:
@@ -795,9 +827,13 @@ class DMDServer:
             state = self._apply_pupil(state)
 
         # Cache the result
-        self._cache.put(positions, beam_waist, method, self._aberration_hash, state)
+        self._cache.put(positions, beam_waist, method, self._aberration_hash, state, params)
+        return state
 
-        return state.tolist()
+    @staticmethod
+    def _cache_params(method, N, r, double_pass):
+        """Method parameters that change the hologram (part of the cache key)."""
+        return (int(N) if method == "ifta" else float(r), bool(double_pass))
 
     # ==========================================
     # Task 6: Cache Management
@@ -829,8 +865,11 @@ class DMDServer:
 
         Parameters
         ----------
-        dmd_states : list of 2D bool arrays (each 1600x2560)
+        dmd_states : list of frames (each 1600x2560): 2D bool arrays / nested lists,
+            or packed frames from pack_frame / compute_hologram (recommended over RPC:
+            a list of unpacked frames exceeds sipyco's 4 MB request limit)
         """
+        dmd_states = [unpack_frame(s) for s in dmd_states]
         n_frames = len(dmd_states)
 
         # Remember a short label per loaded frame for FLUT logging.
@@ -999,19 +1038,13 @@ class DMDServer:
                 states.append(self._off_state())
                 sources.append("OFF")
                 continue
-            cached = self._cache.get(positions, beam_waist, method, self._aberration_hash)
+            params = self._cache_params(method, N, r, False)
+            cached = self._cache.get(positions, beam_waist, method, self._aberration_hash, params)
             if cached is not None:
                 states.append(cached)
                 sources.append("cache-hit")
             else:
-                # compute_hologram returns a list (for RPC), convert back
-                state_list = self.compute_hologram(
-                    positions, beam_waist=beam_waist, method=method, N=N, r=r
-                )
-                state = np.array(state_list, dtype=bool).reshape(
-                    self._resolution[1], self._resolution[0]
-                )
-                states.append(state)
+                states.append(self._compute_state(positions, beam_waist=beam_waist, method=method, N=N, r=r))
                 sources.append("computed")
 
         logger.info("Frame table (%d frames, beam_waist=%.3g m, method=%s, aberration=%s):",
