@@ -64,7 +64,7 @@ This server runs on a Windows PC with GPU and USB access to the Vialux ALP 4.3 c
 │   │   ├── sipyco RPC (port 12345)                                             │     │
 │   │   ├── pySLM2 (hologram engine)                                            │     │
 │   │   ├── ALP4lib (hardware driver)                                           │     │
-│   │   ├── TensorFlow GPU (IFTA acceleration)                                  │     │
+│   │   ├── PyTorch CUDA GPU (IFTA acceleration)                                │     │
 │   │   └── HologramCache (avoid recomputation)                                 │     │
 │   │                                                                           │     │
 │   └───────────────────────────────────────────────────────────────────────────┘     │
@@ -646,8 +646,8 @@ edge just AFTER  a boundary:  new frame up ≈ 2×PictureTime later   (worst cas
 ### Prerequisites
 
 - Windows 10/11 (required for the Vialux ALP DLL)
-- Python 3.9–3.11 (TensorFlow 2.x constraint; pySLM2 requires `tensorflow>2`)
-- NVIDIA GPU with CUDA (optional, for IFTA acceleration)
+- Python 3.10 or newer (PyTorch constraint)
+- NVIDIA GPU with CUDA (optional, for IFTA acceleration; runs on the CPU otherwise)
 - Vialux ALP 4.3 SDK installed (provides `alp4395.dll`)
 - USB 3.0 connection to the Vialux V-9001 module
 
@@ -658,19 +658,25 @@ edge just AFTER  a boundary:  new frame up ≈ 2×PictureTime later   (worst cas
 | `numpy` | PyPI | core |
 | `sipyco` | [M-Labs git](https://git.m-labs.hk/M-Labs/sipyco.git) | ARTIQ RPC transport (`simple_server_loop`) |
 | `ALP4lib` | PyPI / [GitHub](https://github.com/wavefrontshaping/ALP4lib) | Vialux driver; needs `alp4395.dll` at runtime |
-| `pySLM2` | [GitHub (QITI)](https://github.com/QITI/pySLM2) | hologram engine; pulls in `scipy`, `matplotlib`, `tensorflow` |
-| `tensorflow` | PyPI | transitive via pySLM2; native-Windows GPU needs `tensorflow<=2.10` |
+| `pySLM2` | [GitHub (QITI/pySLM2-pytorch)](https://github.com/QITI/pySLM2-pytorch) | hologram engine (PyTorch port of [QITI/pySLM2](https://github.com/QITI/pySLM2)); pulls in `scipy`, `matplotlib`, `torch` |
+| `torch` | [PyTorch index](https://download.pytorch.org/whl/cu128) | GPU backend; use the CUDA build (`requirements.txt` selects CUDA 12.8) |
 | `PySpin` | Teledyne FLIR SDK | **optional** (camera/HDR); not on PyPI — install manually |
 
 The server itself only imports `numpy`, `sipyco`, `ALP4`, and `pySLM2`; `scipy`,
-`matplotlib`, and `tensorflow` arrive as pySLM2's own dependencies.
+`matplotlib`, and `torch` arrive as pySLM2's own dependencies.
+
+> **Why PyTorch?** The original pySLM2 uses TensorFlow, which has no GPU support on
+> native Windows after version 2.10, and 2.10 has no kernels for current GPUs such as
+> the RTX 5060 Ti. The server must run on Windows because of the Vialux ALP DLL, so
+> pySLM2 was ported to PyTorch, which supports CUDA natively on Windows. Details and a
+> TensorFlow comparison are in the [pySLM2-pytorch README](https://github.com/QITI/pySLM2-pytorch).
 
 ### Option A — pip + virtualenv (recommended)
 
 ```bash
 python -m venv .venv
 # Windows:  .venv\Scripts\activate     Linux/macOS:  source .venv/bin/activate
-pip install -r requirements.txt        # core + ALP4lib + pySLM2 (from GitHub)
+pip install -r requirements.txt        # core + ALP4lib + torch (CUDA) + pySLM2-pytorch (from GitHub)
 pip install -e .                        # install this server (adds the `dmd-server` command)
 ```
 
@@ -683,19 +689,19 @@ conda activate dmd-server
 
 ### Option C — editable local clones
 
-If `pySLM2` and `ALP4lib` are already checked out next to this repo:
+If `pySLM2-pytorch` and `ALP4lib` are already checked out next to this repo:
 
 ```bash
-pip install -e ../pySLM2 -e ../ALP4lib
+pip install torch --index-url https://download.pytorch.org/whl/cu128   # CUDA build first
+pip install -e ../pySLM2-pytorch -e ../ALP4lib
 pip install -e .
 ```
 
 ### Optional components
 
 ```bash
-# GPU IFTA acceleration (native Windows GPU requires TF <= 2.10):
-pip install "tensorflow<2.11"          # Windows GPU
-# pip install "tensorflow[and-cuda]"   # Linux GPU
+# GPU IFTA acceleration comes from the CUDA build of torch installed by requirements.txt.
+# Check it with:  python -c "import torch; print(torch.cuda.is_available())"
 
 # FLIR camera / HDR imaging — PySpin is NOT on PyPI:
 #   download the Spinnaker SDK + matching wheel from Teledyne FLIR, then:

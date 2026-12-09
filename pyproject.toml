@@ -7,7 +7,7 @@ name = "dmd-server"
 version = "0.1.0"
 description = "ARTIQ NDSP server for the Vialux DLP9000XUV DMD (Bloodstone trapped-ion processor)"
 readme = "README.md"
-requires-python = ">=3.9"
+requires-python = ">=3.10"
 license = { text = "MIT" }
 authors = [{ name = "QITI Lab, University of Waterloo" }]
 keywords = ["DMD", "Vialux", "ARTIQ", "trapped-ion", "holography", "NDSP", "sipyco"]
@@ -16,24 +16,25 @@ classifiers = [
     "Intended Audience :: Science/Research",
     "Operating System :: Microsoft :: Windows",
     "Programming Language :: Python :: 3",
-    "Programming Language :: Python :: 3.9",
     "Programming Language :: Python :: 3.10",
     "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
     "Topic :: Scientific/Engineering :: Physics",
 ]
 
 # Direct imports of the server. pySLM2 transitively brings scipy, matplotlib and
-# tensorflow (its own declared dependencies), so they are not repeated here.
+# torch (its own declared dependencies), so they are not repeated here.
+# NOTE: pip resolves "torch" from PyPI, which is CPU-only on Windows. Install the
+# CUDA build first (requirements.txt does this via --extra-index-url).
 dependencies = [
     "numpy >= 1.23",
     "sipyco @ git+https://git.m-labs.hk/M-Labs/sipyco.git",  # ARTIQ RPC transport (M-Labs)
     "ALP4lib",                                         # Vialux DMD driver (needs alp4395.dll at runtime)
-    "pySLM2 @ git+https://github.com/QITI/pySLM2",     # hologram engine (pulls scipy/matplotlib/tensorflow)
+    "pySLM2 @ git+https://github.com/QITI/pySLM2-pytorch",  # hologram engine, PyTorch port (pulls scipy/matplotlib/torch)
 ]
 
 [project.optional-dependencies]
-# GPU-accelerated IFTA. On native Windows, TensorFlow GPU requires tensorflow<=2.10.
-gpu = ["tensorflow<=2.10"]
 # Developer tooling.
 dev = ["build", "twine", "pytest"]
 # Bench calibration scripts (experiment_scans/, incl. the Stage0_Phi0 package).
@@ -56,7 +57,7 @@ dmd-server = "dmd_server:main"
 
 [project.urls]
 Homepage = "https://github.com/QITI"
-pySLM2 = "https://github.com/QITI/pySLM2"
+pySLM2 = "https://github.com/QITI/pySLM2-pytorch"
 ALP4lib = "https://github.com/wavefrontshaping/ALP4lib"
 
 [tool.setuptools]

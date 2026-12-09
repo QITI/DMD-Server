@@ -11,7 +11,7 @@ Requirements:
     - Windows OS (ALP4lib DLL dependency)
     - pySLM2 (hologram computation)
     - ALP4lib (Vialux hardware control)
-    - TensorFlow with GPU (for IFTA acceleration)
+    - PyTorch with CUDA (GPU acceleration for IFTA, via pySLM2-pytorch)
     - sipyco (ARTIQ RPC transport)
 """
 
@@ -78,6 +78,12 @@ except ImportError:
 logger = logging.getLogger("dmd_server")
 
 DEFAULT_LOG_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "logs")
+
+# Folder containing x64\alp4395.dll (installed by the ViALUX ALP-4.3 API package).
+# ALP4lib's own auto-detection looks in "ALP-4.3 high-speed API", which does not
+# match the standard installer location. Override with --alp-lib-dir or ALP_LIB_DIR.
+DEFAULT_ALP_LIB_DIR = os.environ.get("ALP_LIB_DIR",
+                                     r"C:\Program Files\ALP-4.3\ALP-4.3 API")
 
 # RPC methods polled often; logged at DEBUG so they don't flood the log.
 _QUIET_RPC_METHODS = {"ping", "get_status", "get_frame_counter",
@@ -392,7 +398,8 @@ class DMDServer:
     DEFAULT_PERIODICITY = 4
     DEFAULT_THETA = -np.pi / 4
 
-    def __init__(self):
+    def __init__(self, alp_lib_dir=DEFAULT_ALP_LIB_DIR):
+        self._alp_lib_dir = alp_lib_dir
         # Internal state
         self._mode = "idle"
         self._n_loaded_frames = 0
@@ -440,7 +447,8 @@ class DMDServer:
             return
 
         try:
-            self._alp = _LoggedALP(ALP4(version='4.3'))
+            logger.info("ALP library dir: %s", self._alp_lib_dir)
+            self._alp = _LoggedALP(ALP4(version='4.3', libDir=self._alp_lib_dir))
             self._alp.Initialize()
 
             nx = self._alp.DevInquire(ALP_DEV_DISPLAY_WIDTH)
@@ -1358,6 +1366,9 @@ def get_argparser():
                         help="Run without hardware (for development)")
     parser.add_argument("--log-dir", type=str, default=DEFAULT_LOG_DIR,
                         help="Directory for log files (default: ./logs next to this script, git-ignored)")
+    parser.add_argument("--alp-lib-dir", type=str, default=DEFAULT_ALP_LIB_DIR,
+                        help="Folder containing x64\\alp4395.dll "
+                             "(default: $ALP_LIB_DIR or %(default)s)")
     parser.add_argument("-v", "--verbose", action="store_true",
                         help="Also log polling calls (ping, get_status, ...) and internal calls")
     return parser
@@ -1383,7 +1394,7 @@ def main():
         global ALP_AVAILABLE
         ALP_AVAILABLE = False
 
-    server = DMDServer()
+    server = DMDServer(alp_lib_dir=args.alp_lib_dir)
 
     info = server.get_device_info()
     logger.info("Hardware:   %s", "CONNECTED" if info["hardware_connected"] else "SIMULATION")
