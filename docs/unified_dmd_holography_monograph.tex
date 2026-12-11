@@ -1,0 +1,1845 @@
+% =====================================================================================================
+%  Unified Physics-Informed Binary DMD Holography for Trapped-Ion Optical Addressing
+%  A Dual-Track (Intuition + Rigor) Self-Contained Optical Monograph
+%
+%  Compiles cleanly with pdfLaTeX, XeLaTeX, or LuaLaTeX (Overleaf: any compiler).
+%  All schematics and quantitative plots are self-contained TikZ / pgfplots.
+% =====================================================================================================
+\documentclass[11pt]{article}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage[a4paper,margin=2.2cm]{geometry}
+\usepackage{parskip}
+\usepackage{microtype}
+\usepackage{amsmath,amssymb,amsthm,mathtools}
+\usepackage{bm}
+\usepackage{booktabs,tabularx,array,multirow}
+\usepackage{xcolor}
+\usepackage{float}
+\usepackage{caption}
+\usepackage{enumitem}
+\usepackage{algorithm,algpseudocode}
+\usepackage{tikz}
+\usepackage{pgfplots}
+\usepgfplotslibrary{groupplots}
+\pgfplotsset{compat=1.17}
+\usetikzlibrary{positioning,arrows.meta,shapes.geometric,calc,fit,backgrounds,
+                decorations.pathreplacing,patterns}
+\usepackage[breakable,skins]{tcolorbox}
+\usepackage[hidelinks]{hyperref}
+
+\makeatletter
+\renewcommand{\fps@figure}{H}
+\makeatother
+\setlist{itemsep=2pt,topsep=3pt}
+\setlength{\emergencystretch}{3em}
+\captionsetup{font=small,labelfont=bf}
+
+% ---- Palette
+\definecolor{cHost}{RGB}{225,238,255}
+\definecolor{cGPU}{RGB}{224,247,233}
+\definecolor{cHW}{RGB}{255,240,222}
+\definecolor{cAccent}{RGB}{32,82,150}
+\definecolor{cTeal}{RGB}{18,118,122}
+\definecolor{cWarn}{RGB}{185,52,52}
+\definecolor{cGood}{RGB}{34,132,66}
+\definecolor{cMirror}{RGB}{115,120,130}
+\definecolor{cIFTA}{RGB}{200,82,38}
+\definecolor{cCallum}{RGB}{140,80,175}
+\definecolor{cGrad}{RGB}{30,110,190}
+\definecolor{cUnified}{RGB}{20,145,95}
+
+\tikzset{
+  box/.style ={draw,rounded corners=2pt,align=center,inner sep=4pt,font=\small,minimum height=8mm},
+  arr/.style ={-{Latex[length=2.3mm]},thick},
+  lbl/.style ={font=\scriptsize,fill=white,inner sep=1.5pt},
+  note/.style={font=\footnotesize\itshape,text=black!70,align=left},
+}
+
+% ---- Custom Dual-Track Environments
+\newtcolorbox{intuition}[1][Intuition \& Analogy]{
+  enhanced, breakable,
+  colback=cTeal!5, colframe=cTeal!75!black,
+  coltitle=white, fonttitle=\bfseries\small,
+  title={#1},
+  left=8pt, right=8pt, top=6pt, bottom=6pt,
+  boxrule=0.7pt, leftrule=3.5pt, arc=2pt,
+  before skip=6pt, after skip=8pt
+}
+
+\newtcolorbox{rigorbox}[1][Key Optical / Mathematical Principle]{
+  enhanced, breakable,
+  colback=cAccent!4, colframe=cAccent!80!black,
+  coltitle=white, fonttitle=\bfseries\small,
+  title={#1},
+  left=8pt, right=8pt, top=6pt, bottom=6pt,
+  boxrule=0.7pt, leftrule=3.5pt, arc=2pt,
+  before skip=6pt, after skip=8pt
+}
+
+\newtcolorbox{pitfall}[1][Common Pitfall \& Exact Resolution]{
+  enhanced, breakable,
+  colback=cWarn!5, colframe=cWarn!80!black,
+  coltitle=white, fonttitle=\bfseries\small,
+  title={#1},
+  left=8pt, right=8pt, top=6pt, bottom=6pt,
+  boxrule=0.7pt, leftrule=3.5pt, arc=2pt,
+  before skip=6pt, after skip=8pt
+}
+
+\newcommand{\bridge}[2]{%
+  \par\medskip\noindent\textbf{Bridge to Section~\ref{#1}:} \textit{#2}\par\medskip
+}
+
+% ---- Mathematical Notation
+\newcommand{\IX}{\mathrm{IX}}
+\newcommand{\F}{\mathcal{F}}
+\newcommand{\Fi}{\mathcal{F}^{-1}}
+\newcommand{\M}{\mathcal{M}}
+\newcommand{\RE}{\operatorname{Re}}
+\newcommand{\IM}{\operatorname{Im}}
+\newcommand{\sig}{\sigma}
+\newcommand{\avg}[1]{\left\langle #1 \right\rangle_W}
+\newcommand{\Cmax}{C_{\max}}
+\newcommand{\etaspots}{\eta_{\mathrm{spots}}}
+\newcommand{\etainc}{\eta_{\mathrm{inc}}}
+\newcommand{\effrefl}{\mathrm{eff}_{\mathrm{refl}}}
+
+\newtheorem{theorem}{Theorem}[section]
+\newtheorem{proposition}[theorem]{Proposition}
+\newtheorem{remark}[theorem]{Remark}
+
+\title{\textbf{Physics-Informed Binary DMD Holography for\\
+Scalable Low-Crosstalk Trapped-Ion Addressing}\\[6pt]
+\large A Self-Contained, Dual-Track Treatise from First-Principles Fourier Optics\\
+to Unified Multi-Objective Wavefront Optimization}
+\author{QITI Lab --- University of Waterloo}
+\date{December 2026}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+\noindent
+Individual optical addressing of trapped atomic ions requires focusing laser beams onto micrometer-scale targets separated by only a few beam waists while suppressing stray light at neighbouring ions by five to six orders of magnitude ($10^{-5}$ to $10^{-6}$ relative intensity). A Digital Micromirror Device (DMD) achieves high-speed reconfigurable beam shaping using millions of microscopic mirrors, each constrained to a strictly binary state: reflecting light either into the optical relay ($1$) or into a beam dump ($0$). Turning continuous target electric fields into binary mirror patterns without flooding neighbouring qubits with diffraction noise is a severe non-convex combinatorial problem over more than $2^{4\,096\,000}$ configurations.
+
+This monograph develops the complete optical physics, mathematical optimization theory, and computational Fourier architecture behind modern binary DMD holography. Every section presents two complementary perspectives: an \emph{Intuition \& Analogy} track grounded in everyday wave and physical metaphors (explicitly noting where analogies break down), followed by a \emph{Rigorous Formulation} track with complete proofs. Starting from zero prior background in DMDs or Fourier optics, we build step by step through $2f$ lens diffraction, Lee binary carrier gratings and the $4/\pi$ binary headroom theorem, real interferometric wavefront aberration cancellation and double-pass spatial filtering, spatial noise shaping, classical Iterative Fourier Transform Algorithms (IFTA), annealed Wirtinger gradient descent with exact pruned-window adjoints, and finally a unified multi-objective framework combining ion-site guard-disk tail penalties, Fourier crest-factor phase optimization, and rank-1 discrete refinement. On real measured $369\,\text{nm}$ aberration maps and Gaussian beam amplitudes, this unified framework raises multi-ion delivered laser power by $3\text{--}13\times$ while achieving $10^{-6}$-level physical ion-site crosstalk in sub-second computation time.
+\end{abstract}
+
+\subsection*{How to Read This Monograph}
+Each of the 16 sections in this document is structured deliberately in two tracks:
+\begin{itemize}
+\item \textbf{Track A (Teal ``Intuition \& Analogy'' boxes):} Explains the core physical mechanism using concrete mental models before introducing heavy algebra. Unlike informal summaries, each analogy explicitly states its physical scope and where a naive reading would mislead.
+\item \textbf{Track B (Main text, theorems, and derivations):} Provides self-contained derivations from Maxwell/Fresnel scalar diffraction, Fourier series, Parseval's identity, Wirtinger complex calculus, and numerical linear algebra, accompanied by TikZ optical schematics and quantitative data measured on real laboratory wavefronts.
+\end{itemize}
+Readers new to DMDs and Fourier optics can read straight through from Part~I; readers already familiar with Fourier holography can skim Part~I and focus on the metric pitfalls (Section~\ref{sec:metrics}), the differentiable adjoint engine (Part~III), and the unified multi-objective extensions (Part~IV).
+
+\tableofcontents
+\newpage
+
+%=====================================================================================================
+\part{Optical Foundations}
+%=====================================================================================================
+
+\section{Trapped-Ion Optical Addressing and the $10^{-5}$ Crosstalk Imperative}\label{sec:ions}
+
+\begin{intuition}[Intuition \& Analogy: Spotlights on Stage Performers]
+Imagine a line of musicians standing shoulder to shoulder on a dark stage, separated by four arm-lengths ($4\,\mu\text{m}$ in our ion trap). You want to shine a tight spotlight onto Performer~3 so only they read sheet music, without waking up Performer~2 or Performer~4.
+
+A laser beam cannot have a razor-sharp rectangular edge: diffraction forces even an ideal focused beam to fade smoothly like a bell curve (a Gaussian). At four beam radii away, a \emph{perfect} Gaussian spotlight is astonishingly dark---less than one part in ten trillion ($10^{-14}$). Yet in a real optical system, imperfections in the glass lenses, finite apertures, and jagged digital patterns on the beam-shaping chip scatter stray light sideways like dust in stage fog. For trapped-ion quantum operations, if even $0.01\%$ ($10^{-4}$) or $0.001\%$ ($10^{-5}$) of the target intensity spills onto a neighbour, that neighbour undergoes unintended rotations or photon-scattering decoherence during a long gate or mid-circuit measurement.
+
+\emph{Where the analogy ends:} Stage spotlights only add intensities ($I_1 + I_2$). Laser light is a coherent wave with both brightness (amplitude) and oscillation timing (phase). Two tiny stray ripples landing on a neighbour can add constructively (quadrupling the error intensity!) or cancel destructively to zero---a property we will exploit systematically throughout this monograph.
+\end{intuition}
+
+\subsection{Gaussian Target Modes and Operational Crosstalk}
+In a linear Paul trap, a one-dimensional chain of $N_{\mathrm{chain}}$ atomic ions sits at positions $\mathbf{r}_1, \dots, \mathbf{r}_{N_{\mathrm{chain}}}$ separated by a characteristic spacing $d_{\mathrm{ion}}$ (typically $d_{\mathrm{ion}} \approx 4\,\mu\text{m}$ at the ion plane). To address a chosen subset $S \subset \{1,\dots,N_{\mathrm{chain}}\}$ of $M = |S|$ ions simultaneously, we wish to synthesize a complex electric field at the ion plane (denoted $\mathrm{IP3}$) consisting of a superposition of fundamental $\mathrm{TEM}_{00}$ Gaussian spots:
+\begin{equation}\label{eq:target-ip3}
+  T(\mathbf{x}) = \sum_{m \in S} A_m\, e^{i\phi_m} \exp\!\left(-\frac{\|\mathbf{x} - \mathbf{r}_m\|^2}{w_0^2}\right),
+\end{equation}
+where $w_0$ is the $1/e^2$ intensity radius (beam waist), $A_m > 0$ sets the relative spot amplitude, and $\phi_m \in [0, 2\pi)$ is the optical phase at spot $m$. At the ion plane of our $369\,\text{nm}$ optical system, $w_0 = 1\,\mu\text{m}$ and $d_{\mathrm{ion}} = 4\,\mu\text{m} = 4 w_0$.
+
+For an ideal isolated Gaussian spot of intensity $I(\mathbf{r}) = I_0 e^{-2r^2/w_0^2}$, the tail at a nearest neighbour ($r = 4 w_0$) is
+\begin{equation}
+  \frac{I(4 w_0)}{I(0)} = e^{-32} \approx 1.27 \times 10^{-14}.
+\end{equation}
+Thus, fundamental diffraction from a $1\,\mu\text{m}$ waist does \emph{not} limit crosstalk at $4\,\mu\text{m}$ spacing. Instead, crosstalk is completely dominated by wavefront aberrations, aperture diffraction, and---above all---quantization artifacts introduced when encoding $T(\mathbf{x})$ onto a binary modulator.
+
+Why does $10^{-5}$ matter physically? Suppose an addressed ion $i \in S$ experiences a resonant or Raman Rabi frequency $\Omega_i \propto \sqrt{I_i}$ (or an AC Stark shift / photon-scattering rate $\Gamma_i \propto I_i$). On an unaddressed neighbour $j \notin S$ seeing relative intensity crosstalk $C_j = I_j / I_i$:
+\begin{itemize}
+\item For a coherent two-photon or resonant pulse of duration $\tau_\pi = \pi / \Omega_i$, the unwanted Rabi angle on neighbour $j$ is $\theta_j = \pi\sqrt{C_j}$, producing an excitation probability error $P_{\mathrm{err}} \approx \sin^2(\theta_j/2) \approx \frac{\pi^2}{4} C_j$. At $C_j = 10^{-3}$, $P_{\mathrm{err}} \approx 2.5\times 10^{-3}$; suppressing $C_j$ to $10^{-5}$ pushes coherent amplitude-leakage error down to $\sim 2.5\times 10^{-5}$ (and even lower for off-resonant Raman transitions where $\Omega_{\mathrm{Ram}} \propto I$ gives $P_{\mathrm{err}} \propto C_j^2 \sim 10^{-10}$!).
+\item For mid-circuit measurement or optical pumping on ion $i$ lasting $N_{\mathrm{scat}} \sim 10^3\text{--}10^4$ photon scattering cycles~\cite{shih2021,motlakunta2024}, a neighbour ion absorbs $\sim C_j N_{\mathrm{scat}}$ stray photons. Reaching $C_j \le 10^{-5}$ keeps stray scattering below $0.01\text{--}0.1$ photons per mid-circuit readout, preserving spectator-qubit coherence.
+\end{itemize}
+
+\subsection{The Optical Relay Geometry}
+Our beam-shaping architecture uses a Fourier-transforming optical relay between the DMD and the trapped ions (Figure~\ref{fig:relay}). The DMD sits at the initial Fourier Plane ($\mathrm{FP}$). A $250\,\text{mm}$ focal-length lens creates a first Image Plane ($\mathrm{IP1}$) directly on a second region of the DMD (enabling optional double-pass spatial filtering, Section~\ref{sec:aberrations}). A subsequent pair of relay telescopes---a $250\,\text{mm}$ collimating lens to $\mathrm{FP2}$, a $200\,\text{mm}$ focusing lens to an inspection camera plane $\mathrm{IP2}$, and a $600\,\text{mm}$ collimating lens paired with a $44.5\,\text{mm}$ high-NA objective---demagnifies $\mathrm{IP1}$ onto the ion plane $\mathrm{IP3}$ with net linear magnification
+\begin{equation}\label{eq:mag}
+  m_{13} = \left(-\frac{200\,\text{mm}}{250\,\text{mm}}\right)\left(-\frac{44.5\,\text{mm}}{600\,\text{mm}}\right) = +0.059333\ldots = \frac{1}{16.85393}.
+\end{equation}
+Consequently, an ion-plane spot waist of $w_{\mathrm{IP3}} = 1\,\mu\text{m}$ and spacing $d_{\mathrm{IP3}} = 4\,\mu\text{m}$ correspond in the primary $f = 250\,\text{mm}$ Fourier plane model ($\mathrm{IP1}$) to
+\begin{equation}
+  w_{\mathrm{IP1}} = \frac{1\,\mu\text{m}}{m_{13}} = 16.854\,\mu\text{m}, \qquad
+  d_{\mathrm{IP1}} = \frac{4\,\mu\text{m}}{m_{13}} = 67.416\,\mu\text{m}.
+\end{equation}
+Because the DMD micromirrors tilt about their $45^\circ$ diagonal, the optical system mounts the DMD rotated by $45^\circ$; in DMD pixel coordinates the ion chain therefore lies along a $-45^\circ$ axis in $\mathrm{IP1}$.
+
+\begin{figure}
+\centering
+\begin{tikzpicture}[x=1mm,y=1mm]
+  \node[box,fill=cHW,minimum width=14mm] (fp) {FP\\(DMD Pass 1)};
+  \node[box,fill=cHost,right=4.2mm of fp] (l1) {Lens\\$f_1=250$};
+  \node[box,fill=cGPU,right=4.2mm of l1] (ip1) {IP1\\(DMD Pass 2)};
+  \node[box,fill=cHost,right=4.2mm of ip1] (l2) {Relay\\$250\!\to\!200$};
+  \node[box,fill=cGPU!60,right=4.2mm of l2] (ip2) {IP2\\(Camera)};
+  \node[box,fill=cHost,right=4.2mm of ip2] (l3) {Objective\\$600\!\to\!44.5$};
+  \node[box,fill=cUnified!20,right=4.2mm of l3] (ip3) {IP3\\(Ions)};
+  \draw[arr] (fp) -- (l1);
+  \draw[arr] (l1) -- (ip1);
+  \draw[arr] (ip1) -- (l2);
+  \draw[arr] (l2) -- (ip2);
+  \draw[arr] (ip2) -- (l3);
+  \draw[arr] (l3) -- (ip3);
+  \draw[decorate,decoration={brace,amplitude=4pt,mirror}]
+    ($(ip1.south)+(0,-2)$) -- ($(ip3.south)+(0,-2)$)
+    node[midway,below=4pt,font=\scriptsize]{Demagnification $1/m_{13} = 16.854\times$: $1\,\mu\text{m}$ at IP3 $\leftrightarrow$ $16.854\,\mu\text{m}$ at IP1};
+\end{tikzpicture}
+\caption{Full optical relay from the DMD Fourier plane ($\mathrm{FP}$) to the trapped ions ($\mathrm{IP3}$). Focal lengths are in millimeters. The primary hologram synthesis solves the inverse Fourier problem between $\mathrm{FP}$ and $\mathrm{IP1}$ ($f_1 = 250\,\text{mm}$).}
+\label{fig:relay}
+\end{figure}
+
+\bridge{sec:dmd}{To generate arbitrary patterns $T(\mathbf{x})$ at $\mathrm{IP1}$ in sub-millisecond time, we place a programmable mirror array at $\mathrm{FP}$. What physical constraint makes that chip fundamentally harder to program than a standard phase modulator?}
+
+%=====================================================================================================
+\section{The Digital Micromirror Device (DMD) as a Binary Amplitude Modulator}\label{sec:dmd}
+
+\begin{intuition}[Intuition \& Analogy: Four Million Binary Light Switches]
+Picture a vast chessboard of $2560 \times 1600 = 4\,096\,000$ tiny square mirrors, each smaller than a tenth of the width of a human hair ($7.56\,\mu\text{m}$ across). Underneath each mirror sits a tiny electrostatic latch with only two stable positions: tilted $+12^\circ$ (``ON'', bouncing laser light into the lens) or tilted $-12^\circ$ (``OFF'', bouncing light harmlessly into a black beam dump).
+
+There is no halfway tilt (``0.5'') and no vertical piston motion to delay the wave by half a wavelength. In optical terms, a DMD is strictly a \textbf{binary amplitude mask}: every pixel multiplies the incoming laser beam by $1$ or $0$.
+
+\emph{Where the analogy ends:} Unlike a pixel on a television screen that merely turns bright or dark incoherently, every ON mirror reflects a \emph{coherent} piece of the laser wavefront with a definite optical phase. Even though no single mirror can shift phase, the \emph{collective spacing and position} of millions of ON and OFF mirrors sculpts both amplitude and phase through wave interference.
+\end{intuition}
+
+\subsection{Mathematical Model of DMD Modulation}
+Our device is a Texas Instruments DLP9000XUV array with $N_x \times N_y = 2560 \times 1600$ square micromirrors of pitch $\Delta = 7.56\,\mu\text{m}$ (physical active area $19.35\,\text{mm} \times 12.10\,\text{mm}$). Indexing each mirror by $j = (r', c')$ with $0 \le r' < N_y$ and $0 \le c' < N_x$ at physical coordinate $\bm\xi_j = (\xi_j, \eta_j)$, let $A(\bm\xi_j) = |A_j| e^{i\phi_{\mathrm{in}}(\bm\xi_j)} \in \mathbb{C}$ denote the complex electric field of the illuminating laser beam incident on mirror $j$. Here $|A_j|$ captures the spatial intensity profile (e.g., a Gaussian laser beam clipped by a pupil mask) and $\phi_{\mathrm{in}}(\bm\xi_j)$ captures all static phase variations and optical aberrations accumulated upstream of (or across) the DMD surface.
+
+Neglecting inter-mirror gap diffraction at the paraxial carrier angle, the reflected field entering the optical relay is
+\begin{equation}\label{eq:dmd-modulation}
+  u_j = h_j \, A_j, \qquad h_j \in \{0, 1\},
+\end{equation}
+where $h = (h_j) \in \{0, 1\}^{N_y \times N_x}$ is the binary DMD state (hologram). Because each mirror has two states, the search space contains $2^{4\,096\,000} \approx 10^{1\,233\,018}$ candidate holograms.
+
+\begin{figure}
+\centering
+\begin{tikzpicture}[x=1mm,y=1mm]
+  \begin{scope}
+    \draw[thick] (0,0) rectangle (48,30);
+    \foreach \x in {2.5,7.0,...,45}{\foreach \y in {2.5,7.0,...,27.5}{
+      \fill[cMirror] (\x-1.1,\y-1.1) rectangle (\x+1.1,\y+1.1);}}
+    \draw[dashed,cAccent,thick] (36.8,0) -- (36.8,30);
+    \node[font=\scriptsize,cAccent,anchor=south] at (18.4,30.5){Pass-1 FP ($1960\times 1600$)};
+    \node[font=\scriptsize,cGood,anchor=south] at (42.5,30.5){IP1};
+    \node[font=\scriptsize] at (24,-4){$2560\times 1600$ mirrors, pitch $\Delta=7.56\,\mu\text{m}$};
+    \node[font=\bfseries\scriptsize] at (24,36){Top view (chip layout)};
+  \end{scope}
+  \begin{scope}[xshift=72mm]
+    \node[font=\bfseries\scriptsize] at (20,36){Side view (one micromirror)};
+    \draw[dashed,black!50] (0,15)--(38,15);
+    \node[font=\scriptsize,anchor=east] at (0,15){flat};
+    \draw[very thick,cGood] (3,10.5) -- (18,19.5);
+    \node[font=\scriptsize,cGood,anchor=west] at (19,20.5){ON ($+12^\circ$): $h_j=1$ (to lens)};
+    \draw[very thick,cWarn] (3,10.5) -- (18,1.5);
+    \node[font=\scriptsize,cWarn,anchor=west] at (19,1.5){OFF ($-12^\circ$): $h_j=0$ (beam dump)};
+    \draw[arr,cAccent] (2,27) -- (10.5,15.3);
+    \node[font=\scriptsize,cAccent,anchor=south west] at (0,27){incident beam $A_j$};
+  \end{scope}
+\end{tikzpicture}
+\caption{Left: DLP9000XUV array showing how double-pass setups reserve columns $0\text{:}1959$ for the primary Fourier-plane hologram and columns $2060\text{:}2559$ as a programmable IP1 spatial filter. Right: Binary mirror states.}
+\label{fig:dmd}
+\end{figure}
+
+\bridge{sec:fourier}{A DMD only multiplies the incident beam by $0$ and $1$ at the mirror plane $\mathrm{FP}$. How does placing a simple glass lens behind the DMD convert a binary mirror pattern into focused laser spots at $\mathrm{IP1}$?}
+
+%=====================================================================================================
+\section{How a Thin Lens Computes a 2D Fourier Transform}\label{sec:fourier}
+
+\begin{intuition}[Intuition \& Analogy: Sorting Light by Angle]
+Drop a pebble into a pond and circular ripples spread outward. Similarly, every single ON mirror on the DMD acts like a tiny source radiating light waves across a fan of angles. Now place a converging lens one focal length $f$ away from the DMD, and put a screen one focal length $f$ behind the lens.
+
+A lens is a physical \textbf{angle-to-position sorter}. Rays leaving \emph{any} mirror on the DMD at angle $\theta_x$ are bent by the lens so they all meet at the exact same horizontal position $x = f\theta_x$ on the screen! If all the mirrors cooperate to tilt the reflected wavefront into one clean plane wave at angle $\theta_x$, all their waves arrive in lockstep at $x = f\theta_x$ and build a bright focused spot. If mirrors form a striped pattern with period $p$, they split light into specific diffraction angles---and therefore into specific separated spots on the screen.
+
+\emph{Where the analogy ends:} Ray optics explains \emph{where} each direction lands, but ignores wave interference. Because waves carry phase, a single mirror flipping at the DMD shifts the electric field everywhere on the screen at once---the DMD and ion planes are globally coupled by a Fourier transform.
+\end{intuition}
+
+\subsection{Continuous $2f$ Fourier Optics}
+Consider a monochromatic field $E_{\mathrm{FP}}(\bm\xi)$ of wavelength $\lambda$ ($k = 2\pi/\lambda$) in the front focal plane ($z = 0$) of a thin ideal lens of focal length $f$ located at $z = f$. Propagating $E_{\mathrm{FP}}$ by distance $f$ under Fresnel diffraction, multiplying by the thin-lens quadratic phase transmission $t_{\mathrm{lens}}(\bm\xi') = \exp(-i\frac{k}{2f}\|\bm\xi'\|^2)$, and propagating another distance $f$ to the back focal plane ($z = 2f$, $\mathrm{IP1}$), the quadratic phase factors cancel identically, yielding the exact $2f$ Fourier-transform relation~\cite{goodman}:
+\begin{equation}\label{eq:2f-continuous}
+  E_{\mathrm{IP}}(\mathbf{x}) = \frac{1}{i\lambda f} \iint E_{\mathrm{FP}}(\bm\xi)\,
+  \exp\!\left(-\frac{2\pi i}{\lambda f}\,\mathbf{x}\cdot\bm\xi\right) d^2\xi,
+\end{equation}
+ignoring a global constant phase $e^{2ikf}$ that does not affect optical intensity or relative phase across $\mathrm{IP1}$. Notice that spatial frequency $\mathbf{k}_{\perp} = 2\pi \bm\nu$ at the DMD maps linearly to image-plane position via the optical scaling factor $\Lambda = \lambda f$:
+\begin{equation}\label{eq:scaling}
+  \mathbf{x} = \lambda f\,\bm\nu = \Lambda\,\bm\nu, \qquad \Lambda = 369\,\text{nm} \times 250\,\text{mm} = 9.225\times 10^{-8}\,\text{m}^2.
+\end{equation}
+The maximum diffraction angle from the finest possible alternating DMD pattern ($2\Delta$ period) is $\theta_{\max} = \lambda/(2\Delta) = 369\,\text{nm}/(15.12\,\mu\text{m}) = 0.0244\,\text{rad} \approx 1.40^\circ$, confirming that the paraxial Fresnel approximation holds to better than $10^{-4}$ accuracy.
+
+\begin{figure}
+\centering
+\begin{tikzpicture}[x=1mm,y=1mm]
+  \draw[thick,fill=cHW] (0,-14) rectangle (5,14);
+  \node[align=center,font=\scriptsize] at (2.5,-19){Fourier plane\\(DMD, $\bm\xi$)};
+  \draw[thick,fill=cHost] (48,-16) .. controls (54,-6) and (54,6) .. (48,16)
+     .. controls (42,6) and (42,-6) .. (48,-16);
+  \node[font=\scriptsize] at (48,-20){thin lens $f$};
+  \draw[thick,fill=cGPU] (91,-14) rectangle (96,14);
+  \node[align=center,font=\scriptsize] at (93.5,-19){Image plane\\($\mathrm{IP1}$, $\mathbf{x}$)};
+  \foreach \y in {-10,-5,0,5,10}{\draw[cAccent] (5,\y) -- (48,\y) -- (91,6);}
+  \foreach \y in {-10,-5,0,5,10}{\draw[cWarn,dashed] (5,\y) -- (48,\y) -- (91,-6);}
+  \node[font=\scriptsize,cAccent,anchor=west] at (97,6){angle $\bm\theta_1 \to \mathbf{x}_1 = f\bm\theta_1$};
+  \node[font=\scriptsize,cWarn,anchor=west] at (97,-6){angle $\bm\theta_2 \to \mathbf{x}_2 = f\bm\theta_2$};
+  \draw[decorate,decoration={brace,amplitude=4pt}] (5,-24) -- (48,-24) node[midway,below=4pt,font=\scriptsize]{$f$};
+  \draw[decorate,decoration={brace,amplitude=4pt}] (48,-24) -- (91,-24) node[midway,below=4pt,font=\scriptsize]{$f$};
+\end{tikzpicture}
+\caption{A $2f$ optical Fourier transformer. Parallel rays leaving the DMD at a common spatial frequency $\bm\nu$ (angle $\bm\theta = \lambda\bm\nu$) focus to a single point $\mathbf{x} = \lambda f\,\bm\nu$ in $\mathrm{IP1}$.}
+\label{fig:2f}
+\end{figure}
+
+\subsection{Discrete Fourier Transform (DFT) Model and Parseval's Identity}
+Sampling $E_{\mathrm{FP}}(\bm\xi)$ on the $N_y \times N_x$ DMD pixel grid with pitch $\Delta$ converts Eq.~\eqref{eq:2f-continuous} (up to the continuous-to-discrete aperture envelope $\operatorname{sinc}(\Delta x/\Lambda)\operatorname{sinc}(\Delta y/\Lambda)$, which varies by $<0.5\%$ across the narrow ion-chain region) into a two-dimensional Discrete Fourier Transform. Following the simulation convention in our codebase, we write the forward linear propagation from DMD field $u = A \odot h \in \mathbb{C}^{N_y \times N_x}$ to image-plane field $g \in \mathbb{C}^{N_y \times N_x}$ as the 2D inverse DFT:
+\begin{equation}\label{eq:discrete-forward}
+  g_{r,c} = (\Fi u)_{r,c} = \frac{1}{N_x N_y} \sum_{r'=0}^{N_y-1}\sum_{c'=0}^{N_x-1}
+  u_{r',c'} \exp\!\left[2\pi i\left(\frac{r r'}{N_y} + \frac{c c'}{N_x}\right)\right].
+\end{equation}
+(Switching between $\Fi$ and $\F$ simply reverses the sign of image coordinates $\mathbf{x} \leftrightarrow -\mathbf{x}$ and scales by $N_x N_y$; we keep $\Fi$ consistently throughout so all equations match the numerical implementation.) The native image-plane pixel spacings at $\mathrm{IP1}$ are
+\begin{equation}\label{eq:ip-spacing}
+  \Delta x_{\mathrm{IP1}} = \frac{\lambda f}{N_x \Delta} = 4.765\,\mu\text{m}, \qquad
+  \Delta y_{\mathrm{IP1}} = \frac{\lambda f}{N_y \Delta} = 7.624\,\mu\text{m},
+\end{equation}
+meaning an ion-plane waist of $w_{\mathrm{IP1}} = 16.854\,\mu\text{m}$ spans $\sim 3.5$ native horizontal pixels and $\sim 2.2$ vertical pixels.
+
+A fundamental conservation law links the DMD plane and the image plane:
+\begin{rigorbox}[Theorem: Binary Parseval Power Conservation]
+Because $\Fi$ in Eq.~\eqref{eq:discrete-forward} carries normalization $1/(N_x N_y)$, Plancherel/Parseval's theorem gives
+\begin{equation}\label{eq:parseval}
+  \sum_{r=0}^{N_y-1}\sum_{c=0}^{N_x-1} |g_{r,c}|^2
+  = \frac{1}{N_x N_y} \sum_{j} |u_j|^2
+  = \frac{1}{N_x N_y} \sum_{j} |A_j|^2 h_j,
+\end{equation}
+where the last equality holds strictly for binary holograms $h_j \in \{0,1\}$ because $h_j^2 = h_j$. The total energy across the entire image plane is proportional to the \emph{weighted fraction of ON mirrors}---not the total incident laser power $\frac{1}{N_x N_y}\sum_j |A_j|^2$.
+\end{rigorbox}
+
+\bridge{sec:lee}{Every mirror $h_j \in \{0,1\}$ is real and non-negative, yet a target spot pattern $T(\mathbf{x})$ requires both controlled amplitude and controlled phase across the DMD to cancel aberrations and focus cleanly. How can an ON/OFF grating encode a complex number?}
+
+%=====================================================================================================
+\section{Encoding Amplitude and Phase with Binary Stripes (Lee Holography \& the $4/\pi$ Theorem)}\label{sec:lee}
+
+\begin{intuition}[Intuition \& Analogy: Encoding Sound in Pure Square Pulses]
+Suppose you can only flip a speaker cone fully forward ($1$) or fully back ($0$)---never smoothly in between---yet you want a listener standing off to one side to hear a pure, smooth musical tone of any chosen loudness and timing. How do you do it?
+
+You play a fast, regular pulse train (a \textbf{carrier grating}). By sliding all the pulses slightly left or right, you delay or advance the sound wave arriving at the listener (controlling \textbf{phase}). By making each pulse wider or narrower (duty cycle), you change how strongly the wave rings at that fundamental pitch (controlling \textbf{amplitude}). And here is the famous mathematical surprise: a crisp square-wave pulse of $50\%$ width actually packs \emph{more} punch into its first musical harmonic ($4/\pi \approx 1.273\times$ the amplitude, or $1.621\times$ the power!) than the smoothest grey-scale sine wave of the same peak height.
+
+\emph{Where the analogy ends:} A square pulse train also creates unwanted overtones ($0\text{th}$, $-1\text{st}$, and $\pm 2\text{nd}, \pm 3\text{rd}$ harmonics). In optics, the $2f$ lens separates those harmonics in space so an aperture can block everything except the clean $+1\text{st}$ (or $-1\text{st}$) diffraction order.
+\end{intuition}
+
+\subsection{The Ideal Grey-Scale Carrier Grating}
+Let $T_{\mathrm{FP}} = \F\{T\}$ be the desired complex field back-propagated to the DMD plane, and write the incident beam as $A = |A|e^{i\phi_{\mathrm{in}}}$. Define the normalized target amplitude and required phase difference:
+\begin{equation}\label{eq:ideal-amp-phase}
+  a(\bm\xi) = \frac{|T_{\mathrm{FP}}(\bm\xi)| / |A(\bm\xi)|}{\max_{\bm\xi'\in\Omega_{\mathrm{FP}}}\!\big(|T_{\mathrm{FP}}(\bm\xi')| / |A(\bm\xi')|\big)} \in [0, 1], \qquad
+  \Delta\phi(\bm\xi) = \phi_{\mathrm{out}}(\bm\xi) - \phi_{\mathrm{in}}(\bm\xi),
+\end{equation}
+where $\phi_{\mathrm{out}} = \arg T_{\mathrm{FP}}$ and $\Omega_{\mathrm{FP}}$ is the illuminated Pass-1 region where $|A(\bm\xi)| > 0$. Introducing a spatial carrier wave vector $\mathbf{k}_g = \frac{2\pi}{p\Delta}(\cos\vartheta, \sin\vartheta)$ with grating period $p = 4$ pixels ($p\Delta = 30.24\,\mu\text{m}$) and angle $\vartheta = -\pi/4$, the \emph{ideal grey-scale Lee grating}~\cite{lee1978} is
+\begin{equation}\label{eq:ideal-grating}
+  h_{\mathrm{id}}(\bm\xi) = a(\bm\xi)\,\Big[\tfrac{1}{2}\cos\!\big(\mathbf{k}_g\cdot\bm\xi \pm \Delta\phi(\bm\xi)\big) + \tfrac{1}{2}\Big] \in [0, 1],
+\end{equation}
+where the \texttt{$+$'' sign selects the negative first order (used in our setup) and the }$-$'' sign selects the positive first order. Expanding $\cos\psi = \frac{1}{2}(e^{i\psi}+e^{-i\psi})$ and multiplying by $A = |A|e^{i\phi_{\mathrm{in}}}$ yields exactly three spatial orders:
+\begin{equation}\label{eq:three-orders}
+  A\,h_{\mathrm{id}} = \underbrace{\tfrac{1}{2}a A}_{\text{0th order (DC, at }\mathbf{0}\text{)}}
+  + \underbrace{\tfrac{1}{4}a|A|e^{i\phi_{\mathrm{out}}}\,e^{+i\mathbf{k}_g\cdot\bm\xi}}_{\text{clean order at }-\mathbf{x}_0}
+  + \underbrace{\tfrac{1}{4}a|A|e^{i(2\phi_{\mathrm{in}}-\phi_{\mathrm{out}})}\,e^{-i\mathbf{k}_g\cdot\bm\xi}}_{\text{conjugate order at }+\mathbf{x}_0}.
+\end{equation}
+Under our inverse-DFT convention $\Fi$, the factor $e^{+i\mathbf{k}_g\cdot\bm\xi}$ shifts the clean first-order beam to $-\mathbf{x}_0 = -\frac{\lambda f}{p\Delta}(\cos\vartheta, \sin\vartheta) = (-2.157,+2.157)\,\text{mm}$ ($|\mathbf{x}_0| = 3.05\,\text{mm}$ from the zeroth order), where $\phi_{\mathrm{in}}$ has canceled identically! We denote the image-plane field inside the signal window generated by this ideal grey-scale grating as
+\begin{equation}\label{eq:ideal-field-P}
+  P = \M(A \odot h_{\mathrm{id}}).
+\end{equation}
+Because $h_{\mathrm{id}}$ requires continuous grey levels in $[0,1]$, $P$ is not directly displayable on a binary DMD; it serves as the optical reference field.
+
+\subsection{The $4/\pi$ Binary Headroom Theorem}
+Consider a binary square-wave grating with local duty cycle $d \in [0,1]$ and phase shift $\psi_0$:
+\begin{equation}
+  h_{\mathrm{bin}}(\psi) =
+  \begin{cases}
+    1, & |\psi - \psi_0| \bmod 2\pi \le \pi d,\\
+    0, & \text{otherwise}.
+  \end{cases}
+\end{equation}
+Expanding $h_{\mathrm{bin}}$ in a Fourier series $h_{\mathrm{bin}}(\psi) = \sum_{n=-\infty}^{\infty} c_n(d) e^{in(\psi-\psi_0)}$ yields
+\begin{equation}\label{eq:binary-fourier}
+  c_0(d) = d, \qquad c_{\pm 1}(d) = \frac{1}{2\pi}\int_{-\pi d}^{\pi d} e^{\mp i\psi}\,d\psi = \frac{\sin(\pi d)}{\pi}.
+\end{equation}
+Compare this against the grey-scale sinusoidal grating of Eq.~\eqref{eq:ideal-grating}, whose first-order amplitude coefficient is $c_1^{\mathrm{grey}}(a) = a/4 \le 1/4$:
+\begin{rigorbox}[Theorem: Binary Diffraction Headroom ($4/\pi$ Bound)]
+At $50\%$ duty cycle ($d = 1/2$), a binary grating concentrates $c_1(1/2) = 1/\pi \approx 0.3183$ of the field amplitude into the clean first order, exceeding the strongest grey-scale Lee grating ($1/4 = 0.25$) by
+\begin{equation}\label{eq:four-over-pi}
+  \frac{c_1(1/2)}{c_1^{\mathrm{grey}}(1)} = \frac{4}{\pi} \approx 1.2732 \quad (\text{in amplitude}), \qquad
+  \left(\frac{4}{\pi}\right)^2 = \frac{16}{\pi^2} \approx 1.6211 \quad (\text{in intensity}).
+\end{equation}
+Moreover, at mirrors where $a(\bm\xi) < 1$ (which holds across $>95\%$ of the DMD for multi-spot holograms), the local binary headroom reaches $4/(\pi a(\bm\xi)) \gg 1.27$. Asking a binary optimizer to target a scaled ideal field $s P$ with $s > 1$ (e.g., $s = 1.3\text{--}1.6$) unlocks this latent binary headroom, simultaneously boosting delivered spot power by $s^2$ and improving achievable fidelity.
+\end{rigorbox}
+
+\begin{figure}
+\centering
+\begin{tikzpicture}
+\begin{axis}[width=0.72\textwidth,height=5.0cm,xmin=0,xmax=1,ymin=0,ymax=0.46,
+  xlabel={local duty cycle $d$ (or grey amplitude $a$)},
+  ylabel={first-order amplitude $|c_1|$},
+  legend pos=north west,legend style={font=\scriptsize,draw=none,fill=white,fill opacity=0.85},samples=120,
+  grid=major,grid style={black!12},tick label style={font=\scriptsize}]
+  \addplot[cGrad,very thick,domain=0:1] {sin(deg(pi*x))/pi};
+  \addlegendentry{Binary grating: $\sin(\pi d)/\pi$ (max $1/\pi \approx 0.318$)}
+  \addplot[cIFTA,thick,dashed,domain=0:1] {0.25*x};
+  \addlegendentry{Grey-scale Lee grating: $a/4$ (max $0.250$)}
+  \draw[cGood,dotted,thick] (axis cs:0,0.25) -- (axis cs:1,0.25);
+  \node[font=\scriptsize,cGood,anchor=south west] at (axis cs:0.03,0.253){grey max $=0.25$};
+\end{axis}
+\end{tikzpicture}
+\caption{First-order diffraction amplitude of a binary pulse grating versus a grey-scale sinusoidal grating. A binary grating exceeds the maximum grey-scale modulation ($0.25$) over $d \in [0.29, 0.71]$, peaking at $4/\pi \approx 1.273\times$ amplitude ($1.621\times$ intensity).}
+\label{fig:headroom}
+\end{figure}
+
+\bridge{sec:aberrations}{Eq.~\eqref{eq:three-orders} shows how a carrier grating cancels an ideal phase map $\phi_{\mathrm{in}}$ on paper. How do real measured optical aberrations, nonuniform beam illumination, and double-pass spatial filtering enter the actual forward physics?}
+
+%=====================================================================================================
+\part{Real Optics, Noise Shaping, and Classical IFTA}
+%=====================================================================================================
+\section{Real Optical Wavefronts: Aberration Cancellation and Double-Pass Spatial Filtering}\label{sec:aberrations}
+
+\begin{intuition}[Intuition \& Analogy: Pre-Warping Waves for Antique Glass]
+Suppose you look at a distant candle through an uneven, antique windowpane. The wavy glass bends different parts of the light wave by different amounts, smearing the candle flame into a blurry halo. Now imagine you could sculpt the wave \emph{before} it hits the windowpane so it already carries the exact \emph{opposite} ripples. When that pre-warped wave passes through the wavy glass, the ripples cancel out and a razor-sharp flame emerges on the far side.
+
+In our $369\,\text{nm}$ optical setup, the DMD itself acts as the pre-warping sculptor! By measuring the optical phase errors upstream of the DMD ($\phi_0$), through the first Fourier lens ($\phi_1$), and through the relay to the camera ($\phi_2$), we embed their combined inverse directly into the carrier grating. Moreover, by bouncing the focused image $\mathrm{IP1}$ off a \emph{second} reserved strip of the same DMD, we can use a programmable pinhole to chop away far-field scattered halos---a double-pass optical clean-up stage~\cite{mahato2025}.
+
+\emph{Where the analogy ends:} Pre-warping assumes all optical errors act as pure phase screens at conjugate Fourier planes. Volume aberrations deep inside intermediate lenses, finite mirror contrast ($10^{-3}\text{--}10^{-4}$ off-state leakage), and post-hoc masking collisions between Pass~1 and Pass~2 on the DMD chip break simple cancellation unless the optimization explicitly respects the physical aperture.
+\end{intuition}
+
+\subsection{Three-Map Interferometric Aberration Compensation}
+In a realistic double-pass system, the total wavefront phase error accumulated along the optical train decomposes into three interferometrically measured maps~\cite{shih2021,mahato2025}:
+\begin{enumerate}
+\item $\phi_0(\bm\xi)$: static surface non-flatness of the DMD chip and upstream illumination wavefront aberrations at $\mathrm{FP}$;
+\item $\phi_1(\bm\xi)$: aberrations of the $f = 250\,\text{mm}$ Fourier lens and path between $\mathrm{FP}$ and $\mathrm{IP1}$;
+\item $\phi_2(\bm\xi)$: aberrations of the relay optics downstream of $\mathrm{IP1}$ toward $\mathrm{IP2}/\mathrm{IP3}$.
+\end{enumerate}
+Depending on sign conventions in the interferometric extraction and diffraction-order selection (\texttt{negative\_order=True}), the effective input aberration phase at the DMD plane is $\phi_{\mathrm{in}}(\bm\xi) = -(\phi_0(\bm\xi) + \phi_1(\bm\xi))$ (or $-\phi_0 - \phi_1 + \phi_2$ when downstream relay aberrations are pre-compensated). At the same time, the illuminating laser beam is not a flat-top plane wave: its measured field amplitude $|A(\bm\xi)| = \sqrt{I_0(\bm\xi)}$ (e.g.\ \texttt{phi0\_amplitude\_FP}) varies smoothly across the DMD from near $1.0$ at the beam center down to $<0.1$ at the edges. Thus the true incident complex field is
+\begin{equation}\label{eq:real-input}
+  A(\bm\xi) = |A(\bm\xi)|\, e^{i\phi_{\mathrm{in}}(\bm\xi)} \quad \text{for } \bm\xi \in \Omega_{\mathrm{FP}}, \qquad
+  A(\bm\xi) = 0 \quad \text{for } \bm\xi \notin \Omega_{\mathrm{FP}}.
+\end{equation}
+
+\subsection{Double-Pass DMD Partitioning and Zero-Pupil Pitfalls}
+In the double-pass architecture~\cite{mahato2025}, the $2560\times 1600$ DMD chip is partitioned horizontally into two non-overlapping functional zones (Figure~\ref{fig:double-pass}):
+\begin{itemize}
+\item \textbf{Pass-1 Fourier Plane ($\Omega_{\mathrm{FP}}$, columns $0\text{:}1959$):} Displays the primary binary hologram $h$ that shapes the focused spots and compensates aberrations at $\mathrm{IP1}$.
+\item \textbf{Pass-2 Image Plane ($\Omega_{\mathrm{IP1}}$, columns $2060\text{:}2559$):} Receives the reflected $\mathrm{IP1}$ beam (centered near column $2060\text{:}2560$) and acts as a programmable circular spatial-filter aperture of radius $r_{\mathrm{ap}}$, passing the target window while dumping wide-angle binarization noise and unwanted diffraction orders.
+\end{itemize}
+
+\begin{figure}
+\centering
+\begin{tikzpicture}[x=1mm,y=1mm]
+  \draw[thick,fill=cHW!50] (0,0) rectangle (86,40);
+  \fill[cAccent!12] (0,0) rectangle (60,40);
+  \draw[dashed,cAccent,thick] (60,0) -- (60,40);
+  \node[font=\scriptsize\bfseries,cAccent] at (30,35.5){Pass-1 Fourier Plane ($\Omega_{\mathrm{FP}}$)};
+  \node[font=\scriptsize,cAccent] at (30,30.5){$1960 \times 1600$ mirrors (cols $0\text{:}1959$)};
+  \draw[cAccent,thin] (30,15.5) circle (12.5);
+  \node[font=\scriptsize,cAccent,align=center] at (30,15.5){illuminated\\beam $A(\bm\xi)$\\($\phi_0,\phi_1,|A|$)};
+  \fill[black!10] (60,0) rectangle (64.5,40);
+  \node[font=\tiny,rotate=90] at (62.25,20){guard ($100$ px)};
+  \fill[cGood!12] (64.5,0) rectangle (86,40);
+  \draw[dashed,cGood,thick] (64.5,0) -- (64.5,40);
+  \node[font=\scriptsize\bfseries,cGood,align=center] at (75.25,34){Pass-2\\IP1};
+  \fill[cGood!45,draw=cGood,thick] (75.25,18) circle (4.8);
+  \node[font=\tiny,cGood,align=center] at (75.25,7){programmable\\aperture\\(cols $2060\text{:}2559$)};
+\end{tikzpicture}
+\caption{Physical partitioning of the DLP9000XUV chip in double-pass mode. Setting $A(\bm\xi)=0$ outside $\Omega_{\mathrm{FP}}$ ensures the primary optimizer never relies on mirrors reserved for the Pass-2 spatial filter.}
+\label{fig:double-pass}
+\end{figure}
+
+\begin{pitfall}[Two Hidden Traps When Combining Double-Pass Optics with Hologram Solvers]
+\begin{enumerate}
+\item \textbf{Post-hoc pupil overwriting:} If an optimizer assumes all $2560\times 1600$ mirrors belong to Pass~1 and the Pass-2 aperture mask is overwritten onto columns $2060\text{:}2559$ \emph{afterward}, active primary mirrors in that strip are silently destroyed, injecting uncompensated error back into $\mathrm{IP1}$. Passing $A(\bm\xi)=0$ outside $\Omega_{\mathrm{FP}}$ fixes this cleanly---provided Eq.~\eqref{eq:ideal-amp-phase} safely avoids $0/0$ ``NaN'' division where $|A(\bm\xi)|=0$ by enforcing $a(\bm\xi)=0$ wherever $|A(\bm\xi)|=0$.
+\item \textbf{Post-hoc \texttt{logical\_or} with auxiliary gratings:} Overlay multiplexing of weak auxiliary cancellation gratings~\cite{mahato2025} via boolean $\mathrm{OR}$ creates a nonlinear collision term $h_{\mathrm{eff}} = h_1 + h_2 - h_1 h_2$, distorting both beams wherever ON mirrors overlap. Incorporating fixed masks differentiably as $h_{\mathrm{eff}} = h_{\mathrm{aux}} + (1 - h_{\mathrm{aux}})\,\sig(\theta/T)$ allows the optimizer to compensate mirror collisions automatically.
+\end{enumerate}
+\end{pitfall}
+
+\bridge{sec:noise-shaping}{With real wavefronts $A(\bm\xi)$ properly modeled on $\Omega_{\mathrm{FP}}$, we still face the central bottleneck: $h_{\mathrm{id}}(\bm\xi)$ is grey-scale, whereas every physical mirror must be $0$ or $1$. Why does naive rounding fail, and why is it physically possible to reach $10^{-5}\text{--}10^{-6}$ error anyway?}
+
+%=====================================================================================================
+\section{The Binarization Dilemma, Degrees of Freedom, and Spatial Noise Shaping}\label{sec:noise-shaping}
+
+\begin{intuition}[Intuition \& Analogy: Sweeping Dust Out of a Cleanroom]
+Suppose you must tile a huge warehouse floor using only pure black ($0$) and pure white ($1$) tiles, yet you want a camera hovering over one small corner---a ``cleanroom'' $W$---to see a silky-smooth grey-scale portrait.
+
+If you naively round every single tile to the nearest black or white (``> 0.5''), you dump harsh checkerboard quantization dust right on top of the cleanroom. If you sprinkle random dithering noise across the tiles, you smooth out the harsh edges, but you leave a uniform misty fog of dust across the whole room (limiting contrast to $\sim 10^{-3}$).
+
+The crucial insight is \textbf{spatial noise shaping}: we do not care what the light looks like outside the cleanroom $W$, because physical stops and the Pass-2 aperture block everything outside $W$! Because we control over three million mirror switches to constrain only a few tens of thousands of pixels inside $W$, we have a $57{:}1$ surplus of freedom. A smart optimizer uses that surplus to ``sweep'' almost all quantization dust \emph{out} of $W$ into the surrounding dark warehouse.
+\end{intuition}
+
+\subsection{Why Simple and Randomized Thresholding Plateau}
+To see quantitatively why non-iterative binarization fails for trapped ions:
+\begin{itemize}
+\item \textbf{Simple thresholding ($h = [h_{\mathrm{id}} > 0.5]$):} With carrier period $p = 4$ pixels, each grating cycle spans only 4 mirrors. Hard thresholding collapses nearly all nonzero duty cycles to $\sim 50\%$, erasing the smooth spatial envelope $a(\bm\xi)$, broadening spots, and generating intense higher-order harmonics and sidebands that raise background crosstalk to $10^{-2}\text{--}10^{-1}$.
+\item \textbf{Randomized dithering~\cite{zupancic2016}:} Comparing a duty-cycle-modulated grating against independent uniform random thresholds $\tau_j \sim \mathcal{U}(0,1)$ preserves the \emph{expected} local field $\mathbb{E}[h_j] = h_{\mathrm{id}, j}$, converting structured harmonic ghosts into spatially uniform white speckle noise. Because each mirror contributes independent variance $\operatorname{Var}(h_j) = h_{\mathrm{id}, j}(1-h_{\mathrm{id}, j}) \le 1/4$ spread evenly over all $N_x N_y$ image-plane modes, the resulting white noise floor scales as $1/N_{\mathrm{FP}} \sim 10^{-3}$ relative to peak spot intensity---two to three orders of magnitude too bright for $10^{-5}$ qubit addressing.
+\end{itemize}
+
+\subsection{Degrees-of-Freedom Surplus and the Restricted Window Operator}
+Let $W$ denote a rectangular (or arbitrary weighted) \emph{signal window} centered on the clean first order $-\mathbf{x}_0$ in $\mathrm{IP1}$ (by default $2000\,\mu\text{m} \times 500\,\mu\text{m}$, corresponding to $N_W = 420 \times 65 = 27{,}300$ native DFT pixels). Define the window-restricted linear forward operator $\M : \mathbb{C}^{N_y \times N_x} \to \mathbb{C}^{N_W}$ by
+\begin{equation}\label{eq:restricted-M}
+  g = \M(A \odot h), \qquad \M = R_W\,\Fi,
+\end{equation}
+where $R_W$ extracts only the pixels inside $W$ (Figure~\ref{fig:window-plane}). Compare the real degrees of freedom:
+\begin{equation}
+  \dim_{\mathbb{R}}(\text{Pass-1 mirrors}) = 1960 \times 1600 = 3\,136\,000, \qquad
+  \dim_{\mathbb{R}}(\text{Window field } g) = 2 \times 27\,300 = 54\,600.
+\end{equation}
+Because the continuous relaxation $h \in [0,1]^{3.14\times 10^6}$ is underdetermined by a ratio of $57.4{:}1$ with respect to $g$, an entire high-dimensional manifold of holograms satisfies $\M(A \odot h) = s P$ \emph{exactly} inside $W$ while differing wildly outside $W$. Binary optimization seeks points on this manifold---or as close to it as binary quantization allows---where quantization errors cancel destructively inside $W$ and interfere constructively only in the blocked exterior $\mathbb{C}^{N_y\times N_x} \setminus W$.
+
+\begin{figure}
+\centering
+\begin{tikzpicture}[x=1mm,y=1mm]
+  \draw[thick,fill=black!3] (0,0) rectangle (104,60);
+  \node[font=\scriptsize,anchor=north west] at (1.5,58.5){$\mathrm{IP1}$ image plane: $2560\times 1600$ DFT bins ($12.2\times 12.2\,\text{mm}$)};
+  \fill[black!55] (52,30) circle (1.7);
+  \node[font=\scriptsize,anchor=west] at (54.5,30){0th order (blocked)};
+  \draw[thick,cGood,fill=cGood!14] (14,40) rectangle (45,48);
+  \foreach \i in {-2,...,2}{\fill[cGood] (29.5+\i*2.6,44+\i*0.6) circle (0.75);}
+  \node[font=\scriptsize,cGood,align=center,anchor=north] at (29.5,39.5){Signal window $W$ around $-\mathbf{x}_0$\\$2000\times 500\,\mu\text{m}$ ($420\times 65$ pts)};
+  \fill[cWarn!65] (78,16) circle (1.7);
+  \node[font=\scriptsize,cWarn,anchor=east] at (75,16){conjugate order ($+\mathbf{x}_0$, blocked)};
+  \foreach \p in {(8,8),(20,18),(63,50),(88,42),(94,10),(40,11),(79,53),(11,29),(68,28),(26,53),(92,28),(50,10)}{
+    \fill[cAccent!55] \p circle (0.65);}
+  \node[font=\scriptsize,cAccent,anchor=west] at (3,4){Binarization noise swept outside $W$ (blocked by spatial filter)};
+\end{tikzpicture}
+\caption{Spatial noise shaping in $\mathrm{IP1}$. Inside the signal window $W$, the binary hologram must match the scaled ideal field $s P$; outside $W$, quantization energy is tolerated and blocked downstream.}
+\label{fig:window-plane}
+\end{figure}
+
+\bridge{sec:metrics}{Before comparing algorithms that shape noise out of $W$, we must ensure our yardstick does not deceive us. Two widely used definitions---``efficiency in the window'' and ``window-wide $\mathrm{IX}_{\max}$''---hide subtle traps that completely distort algorithmic comparisons.}
+
+%=====================================================================================================
+\section{Measuring What Actually Matters: Resolving the Efficiency and Crosstalk Traps}\label{sec:metrics}
+
+\begin{intuition}[Intuition \& Analogy: The Sprinkler Efficiency Illusion]
+Suppose you water a garden bed using a leaky sprinkler fed by a main city pipe. Two different nozzle patterns deliver the \emph{exact same} $2.7\,\text{mL/s}$ onto your prized tomato plants, but Pattern~A also leaks $20\,\text{mL/s}$ onto the driveway, whereas Pattern~B leaks only $16\,\text{mL/s}$ onto the driveway.
+
+If you measure ``efficiency'' as \emph{water hitting the tomatoes divided by total water leaving the sprinkler}, Pattern~B scores $14.5\%$ and Pattern~A scores $12.4\%$---making Pattern~B look ``$17\%$ brighter''! Yet the tomatoes themselves receive the \emph{exact same water}, because the true limiting budget in a laser lab is total power in the \emph{incident laser beam} (the main pipe), not total light reflected off the ON mirrors!
+
+Similarly, judging crosstalk by the worst pixel anywhere in an empty $2000\times 500\,\mu\text{m}$ lawn misses what actually hurts a trapped ion: only light landing on the actual non-addressed ion spots (and their thermal guard zones) causes qubit errors.
+\end{intuition}
+
+\subsection{Standard Hologram Metrics and the Parseval Efficiency Trap}
+Let $g = \Fi\{A \odot h\}$ be the full image-plane field of the final binary hologram $h \in \{0,1\}^{N_y\times N_x}$, and $P$ the ideal reference field restricted to $W$. Because a global complex amplitude/phase factor $c_{\mathrm{metric}}$ between $g$ and $P$ does not alter relative beam shape, define the least-squares complex scaling factor inside $W$:
+\begin{equation}\label{eq:c-metric}
+  c_{\mathrm{metric}} = \frac{\langle P, g\rangle_W}{\langle P, P\rangle_W}, \qquad
+  \langle u, v\rangle_W = \sum_{\mathbf{x}\in W} \bar{u}(\mathbf{x})\,v(\mathbf{x}).
+\end{equation}
+Legacy hologram benchmarks report:
+\begin{itemize}
+\item \textbf{Fidelity:} $\mathcal{F} = \dfrac{|\langle P, g\rangle_W|^2}{\langle P,P\rangle_W \langle g,g\rangle_W} \in [0,1]$, measuring shape correlation inside $W$.
+\item \textbf{Window-wide relative error intensity ($\mathrm{IX}_{\mathrm{metric}}$):}
+  \begin{equation}\label{eq:ix-metric}
+    \mathrm{IX}_{\mathrm{metric}}(\mathbf{x}) = \frac{|g(\mathbf{x}) - c_{\mathrm{metric}} P(\mathbf{x})|^2}{\max_{\mathbf{x}'\in W} |c_{\mathrm{metric}} P(\mathbf{x}')|^2}, \qquad
+    \mathrm{IX}_{\max} = \max_{\mathbf{x}\in W} \mathrm{IX}_{\mathrm{metric}}(\mathbf{x}).
+  \end{equation}
+\item \textbf{Reflected window efficiency ($\effrefl$):} $\effrefl = \dfrac{\sum_{\mathbf{x}\in W} |g(\mathbf{x})|^2}{\sum_{\text{all }\mathbf{x}} |g(\mathbf{x})|^2}$.
+\end{itemize}
+
+\begin{pitfall}[The Parseval Efficiency Trap ($\effrefl$ vs.\ True Incident Efficiency $\etainc, \etaspots$)]
+By Binary Parseval Conservation (Eq.~\eqref{eq:parseval}), the denominator of $\effrefl$ equals $\frac{1}{N_x N_y}\sum_j |A_j|^2 h_j$, which shrinks whenever fewer DMD mirrors are turned ON! Writing $\mathcal{P}_{\mathrm{inc}} = \frac{1}{N_x N_y}\sum_j |A_j|^2$ for the total incident laser power and $\bar{h}_A = \frac{\sum_j |A_j|^2 h_j}{\sum_j |A_j|^2}$ for the beam-weighted ON-mirror fraction, we have the exact identity:
+\begin{equation}\label{eq:eff-trap}
+  \effrefl = \frac{\etainc}{\bar{h}_A}, \qquad
+  \etainc \equiv \frac{\sum_{\mathbf{x}\in W}|g(\mathbf{x})|^2}{\mathcal{P}_{\mathrm{inc}}}.
+\end{equation}
+\textbf{Empirical consequence:} Table~\ref{tab:parseval-trap} compares IFTA ($s=1.0, 1.3$) and baseline gradient optimization ($s=1.3$) on our $1$-, $5$-, and $10$-ion setups. At matched scale $s=1.3$, IFTA and Gradient yield \emph{identical} best-fit spot brightness ($|c_{\mathrm{metric}}| \approx 1.300$) and \emph{identical} true spot power efficiency $\etaspots$ ($0.27\%$, $0.05\%$, $0.03\%$)! Gradient's higher $\effrefl$ ($0.1447$ vs.\ $0.1241$) occurs solely because it turns ON fewer mirrors ($1.88\%$ vs.\ $2.19\%$), reducing stray light outside $W$. Conversely, raising target scale from $s=1.0$ to $s=1.3$ increases actual delivered spot power by $(1.3/1.0)^2 = +69\%$---even more than $\effrefl$ suggests.
+\end{pitfall}
+
+\begin{table}[H]
+\centering\small
+\caption{Resolution of the Parseval efficiency trap (uniform $|A|=1$, $w_0=15\,\mu\text{m}$, $50\,\mu\text{m}$ spacing, float64 metrics). At matched scale $s=1.3$, IFTA and Gradient deliver identical optical power $\etaspots$ to the ions.}\label{tab:parseval-trap}
+\begin{tabular}{@{}rlrrrrrrr@{}}
+\toprule
+Ions & Method & $|c_{\mathrm{metric}}|$ & ON mirrors & $\effrefl$ & $\etainc$ & $\etaspots$ & $\mathrm{IX}_{\max}$\\
+\midrule
+1 & IFTA $N{=}2000, s{=}1.0$ & 1.0005 & 1.35\% & 0.1191 & 0.16\% & 0.16\% & $3.38\times 10^{-5}$\\
+1 & IFTA $N{=}2000, s{=}1.3$ & 1.3003 & 2.19\% & 0.1241 & \textbf{0.27\%} & \textbf{0.27\%} & $1.42\times 10^{-5}$\\
+1 & Gradient $N{=}500, s{=}1.3$ & 1.3021 & \textbf{1.88\%} & 0.1447 & \textbf{0.27\%} & \textbf{0.27\%} & $\mathbf{5.44\times 10^{-6}}$\\
+\addlinespace
+5 & IFTA $N{=}2000, s{=}1.0$ & 1.0007 & 0.40\% & 0.0802 & 0.03\% & 0.03\% & $1.82\times 10^{-4}$\\
+5 & IFTA $N{=}2000, s{=}1.3$ & 1.3003 & 0.59\% & 0.0929 & \textbf{0.05\%} & \textbf{0.05\%} & $9.57\times 10^{-5}$\\
+5 & Gradient $N{=}500, s{=}1.3$ & 1.2995 & \textbf{0.55\%} & 0.1000 & \textbf{0.05\%} & \textbf{0.05\%} & $\mathbf{1.92\times 10^{-5}}$\\
+\addlinespace
+10 & IFTA $N{=}2000, s{=}1.0$ & 1.0001 & 0.22\% & 0.0738 & 0.02\% & 0.02\% & $1.19\times 10^{-3}$\\
+10 & IFTA $N{=}2000, s{=}1.3$ & 1.3002 & 0.33\% & 0.0828 & \textbf{0.03\%} & \textbf{0.03\%} & $5.25\times 10^{-4}$\\
+10 & Gradient $N{=}500, s{=}1.3$ & 1.2991 & \textbf{0.30\%} & 0.0911 & \textbf{0.03\%} & \textbf{0.03\%} & $\mathbf{8.84\times 10^{-5}}$\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Physically Grounded Ion-Addressing Metrics}
+To evaluate holograms strictly by what matters to trapped ions (without native-grid discretization artifacts), we adopt three physical post-binarization metrics evaluated on a $4\times$-oversampled Zoom DFT grid around the ion chain:
+\begin{enumerate}
+\item \textbf{True incident spot efficiency ($\etaspots$):} Fraction of total incident laser power $\mathcal{P}_{\mathrm{inc}}$ integrated within radius $2 w_0$ disks around all addressed ions $i \in S$.
+\item \textbf{Worst-case physical ion-disk crosstalk ($\Cmax$):} Letting $\bar{I}_{D_k}$ denote the mean intensity $|g|^2$ over a circular disk $D_k$ of radius $w_0$ centered on ion $k$,
+  \begin{equation}\label{eq:cmax}
+    \Cmax = \frac{\max_{j \notin S} \bar{I}_{D_j}}{\min_{i \in S} \bar{I}_{D_i}}.
+  \end{equation}
+  Unlike window-wide $\mathrm{IX}_{\max}$, $\Cmax$ directly bounds the worst intensity ratio seen by any actual non-addressed ion relative to the dimmest addressed ion.
+\item \textbf{Spot non-uniformity ($U$):} For $M > 1$ addressed spots, $U = (\max_{i\in S} \bar{I}_{D_i} - \min_{i\in S} \bar{I}_{D_i})/\operatorname{mean}_{i\in S} \bar{I}_{D_i}$ (relative to ideal spot heights if non-uniform targets are used).
+\end{enumerate}
+
+\bridge{sec:ifta}{With honest physical metrics in hand, let us examine the classical workhorse algorithm for binary DMD holography---the Iterative Fourier Transform Algorithm (IFTA)---to understand both why it works and why its structure hits a performance wall.}
+
+%=====================================================================================================
+\section{Classical Iterative Fourier Transform Algorithm (IFTA) and Its Structural Limits}\label{sec:ifta}
+
+\begin{intuition}[Intuition \& Analogy: Ping-Pong Between Two Strict Rules]
+Imagine trying to satisfy two stubborn bosses at opposite ends of a hallway. Boss~A (at the mirrors) insists: ``Every pixel must be either $0$ or $1$!'' Boss~B (at the ions) insists: ``Inside the window $W$, the light field must equal $s P$!'' Neither constraint alone can see the other.
+
+IFTA plays ping-pong between them for $N$ rounds~\cite{gs1972,wyrowski1989,shih2021}. Starting from the smooth ideal grating, each round clamps only the most extreme mirrors to $0$ or $1$ using a progressively tightening vise ($\ell_i \to 0.5$), transforms the light to the image plane, overwrites the window field with the target $s P$ (leaving the exterior free to absorb errors), and transforms back to the mirrors.
+
+\emph{Where the analogy ends:} Notice what IFTA \emph{never} does: it never checks which pixel in $W$ has the worst stray spike, never distinguishes a non-addressed ion site from empty space, and cannot stop early without leaving half the mirrors grey.
+\end{intuition}
+
+\subsection{Mathematical Structure of Progressive-Threshold IFTA}
+Given scaled ideal grating $h^{(0)} = s\,h_{\mathrm{id}}$, beam $A$, and iteration budget $N$, each round $i = 0, \dots, N-1$ of the high-precision IFTA of Shih \emph{et al.}~\cite{shih2021} applies:
+\begin{enumerate}
+\item \textbf{Progressive clamping onto $[\ell_i, 1-\ell_i]$:} With $\ell_i = (i+1)/(2N)$,
+  \begin{equation}
+    h_j^{\mathrm{clamp}} = \begin{cases}
+      0, & h_j < \ell_i,\\
+      1, & h_j > 1 - \ell_i,\\
+      h_j, & \text{otherwise}.
+    \end{cases}
+  \end{equation}
+\item \textbf{Forward transform:} $g = \Fi\{A \odot h^{\mathrm{clamp}}\}$.
+\item \textbf{Window projection:} $g'(\mathbf{x}) = s P(\mathbf{x})$ for $\mathbf{x} \in W$, and $g'(\mathbf{x}) = g(\mathbf{x})$ for $\mathbf{x} \notin W$.
+\item \textbf{Inverse projection:} $h \leftarrow \RE\!\big(\F\{g'\} / A\big)$ (zero where $A=0$).
+\end{enumerate}
+At termination ($i=N-1$, $\ell_{N-1}=0.5$), $h^{\mathrm{bin}} = [h > 0.5]$.
+
+Mathematically, steps 2--4 perform an exact Euclidean projection in $\mathbb{C}^{N_y\times N_x}$ onto the affine subspace of fields matching $s P$ inside $W$, followed by a non-convex clamping projection in the DMD plane. While simple and deterministic, IFTA suffers from three structural limitations:
+\begin{enumerate}
+\item \textbf{$L_2$ blindness to worst-case spikes:} Replacing $g$ by $s P$ inside $W$ minimizes only the unweighted Euclidean ($L_2$) residual energy $\sum_W |g - s P|^2$. A single $10^{-4}$ crosstalk spike on a neighbour ion contributes almost nothing to the sum and is never specifically suppressed.
+\item \textbf{No explicit objective or differentiability:} IFTA cannot optimize physical ion-site guard zones, spot uniformity, or asymmetric weights without destabilizing the projection operator, nor can it adapt to $s > 1$ saturation limits gracefully.
+\item \textbf{Rigid schedule and full-grid FFT cost:} Every round requires two full $N_y \times N_x$ 2D FFTs even though $W$ occupies $<1\%$ of the image plane, and the clamping schedule $\ell_i = (i+1)/(2N)$ ties the entire trajectory to a pre-chosen $N$ (stopping at step $N/2$ yields an unbinarized grey hologram).
+\end{enumerate}
+
+\bridge{sec:relax}{To overcome IFTA's blindness to worst-case crosstalk and unlock flexible physical objectives, we recast hologram synthesis from alternating projections into smooth, differentiable optimization.}
+
+%=====================================================================================================
+\part{Differentiable Binary Holography and Exact Adjoints}
+%=====================================================================================================
+
+%=====================================================================================================
+\section{Continuous Sigmoid Relaxation and Deterministic Annealing}
+\label{sec:relax}
+%=====================================================================================================
+
+Once the binary DMD optimization problem is written as minimizing an objective $L(h)$ over the discrete hypercube $h \in \{0,1\}^{N_x \times N_y}$, direct calculus fails immediately because $\{0,1\}^{N_x \times N_y}$ has no interior: an infinitesimal perturbation $\delta h$ leaves the feasible set. Replacing discrete mirrors with smooth continuous variables and gradually freezing them back to binary states resolves this fundamental obstacle.
+
+\begin{intuition}[Intuition \& Analogy: Sculpting Warm Wax Before It Freezes]
+Imagine trying to carve a detailed relief sculpture out of solid glass using only a hammer: every tap either cracks a huge chunk or shatters the piece. Now suppose instead you sculpt the material as warm, pliable wax. Initially, at high temperature $T_0$, every piece moves smoothly and gently under the slightest pressure from your fingers (the gradient $\nabla_\theta L$). As the general shape of the optical field settles into place, you slowly cool the wax ($T_0 \to T_1$). By the end of the cooling curve, the surface has hardened into a rigid binary state, locked right near the optimal relief rather than trapped in an arbitrary jagged crack.
+
+This physical metaphor is called \emph{deterministic annealing}. The latent variable $\theta_j \in \mathbb{R}$ represents the signed ``conviction'' of mirror $j$: positive means leaning ON ($1$), negative means leaning OFF ($0$). Where the analogy goes deeper than soft wax is in \emph{gradient self-masking}: a mirror that already has strong conviction ($|\theta_j| \gg T$) stops responding to small nudges, freeing the optimizer's attention to polish the undecided mirrors sitting right on the boundary ($|\theta_j| \lesssim T$). However, the analogy breaks down if you cool too slowly ($T_1$ too large): the wax stays mushy at the end, and the sudden final freeze $h_{\mathrm{bin}} = [\theta > 0]$ produces a large \emph{quantization shock} that ruins the fragile dark spots of the optical field.
+\end{intuition}
+
+\subsection{Latent Parameterization and Temperature Schedule}
+
+We lift each binary mirror $h_j \in \{0,1\}$ to an unconstrained real variable $\theta_j \in \mathbb{R}$ through the scaled logistic sigmoid:
+\begin{equation}
+\label{eq:sigmoid}
+h_j(\theta_j, T) = \sig\!\left(\frac{\theta_j}{T}\right) = \frac{1}{1 + \exp(-\theta_j / T)},
+\qquad
+\frac{\partial h_j}{\partial \theta_j} = \frac{h_j(1 - h_j)}{T},
+\end{equation}
+where $T > 0$ is a global scalar temperature. Over $N_{\mathrm{iter}}$ iterations indexed $t = 0, 1, \dots, N_{\mathrm{iter}} - 1$ (zero-indexed across $N_{\mathrm{iter}} - 1$ intervals), $T$ decays geometrically from an initial soft temperature $T_0$ to a crisp final temperature $T_1 \ll T_0$:
+\begin{equation}
+\label{eq:temp-schedule}
+T(t) = T_0 \left(\frac{T_1}{T_0}\right)^{t / (N_{\mathrm{iter}} - 1)}, \qquad t = 0, 1, \dots, N_{\mathrm{iter}} - 1,
+\end{equation}
+with default schedule $T_0 = 1.0 \to T_1 = 0.005$ over $N_{\mathrm{iter}} = 500$ steps. At completion, the hard binary mirror pattern deployed on hardware and used for \emph{all} reported optical metrics is strictly thresholded:
+\begin{equation}
+\label{eq:binarization}
+h_{\mathrm{bin}, j} = \mathbb{I}[\theta_j > 0].
+\end{equation}
+
+\begin{pitfall}[Zero-Based Annealing and True Post-Binarization Evaluation]
+Two subtle pitfalls commonly corrupt continuous-relaxation studies:
+\begin{enumerate}[leftmargin=1.5em]
+\item \textbf{Schedule indexing:} Using a 1-based loop over $N_{\mathrm{iter}}$ intervals leaves $T(N_{\mathrm{iter}}-1) > T_1$; normalizing the exponent by $N_{\mathrm{iter}} - 1$ ensures $T$ reaches $T_1$ cleanly on the final step (with fallback $T = T_0$ when $N_{\mathrm{iter}} = 1$).
+\item \textbf{Relaxed vs.\ binary evaluation:} Never report optical metrics computed on the final soft mask $h(\theta, T_1)$ as the algorithm's output. Even small fractional residuals $|h_j - h_{\mathrm{bin}, j}| \sim 10^{-3}$ accumulate across $4 \times 10^6$ mirrors and artificially conceal quantization shock. Every metric in this work is evaluated strictly on $h_{\mathrm{bin}} = \mathbb{I}[\theta > 0]$ after the binary projection.
+\end{enumerate}
+\end{pitfall}
+
+\subsection{Why Geometric Cooling Works: Quantization Shock vs.\ Premature Freeze}
+
+Why not stop cooling at $T_1 = 0.05$, or jump straight to a binary step function from $t=0$? Figure~\ref{fig:annealing} plots the derivative kernel $T^{-1} h(1-h)$ and illustrates the two competing hazards:
+\begin{itemize}[leftmargin=1.5em]
+\item \textbf{High $T_1$ ($T_1 \gtrsim 0.02$):} The optimizer cheats by holding borderline pixels at intermediate gray values ($h_j \approx 0.5$) that absorb destructive interference errors in the relaxed field $g(h)$. When $\mathbb{I}[\theta > 0]$ snaps all intermediate pixels to $0$ or $1$ at the end, the resulting \emph{quantization shock} degrades 10-ion pattern fidelity from $0.9968$ ($T_1=0.005$) down to $0.9957$ ($T_1=0.02$).
+\item \textbf{Early vs.\ late regime of Eq.~\eqref{eq:temp-schedule}:} At $T_0 = 1.0$, $\partial h / \partial \theta \approx 0.25$ across a wide band $|\theta| \lesssim 2$, letting the optimizer move mirrors freely between $+1$ and $-1$ regimes (global grayscale layout). Once $T \ll 0.05$, the derivative collapses exponentially to zero everywhere except inside a razor-thin boundary zone $|\theta_j| = O(T)$ centered on zero, while its peak rises as $1/(4T)$. Only uncertain mirrors remain active, while committed mirrors ($|\theta_j| > 5T$) freeze naturally.
+\item \textbf{Numerical stability clamp:} In floating-point arithmetic at $T_1 = 0.005$, large $|\theta_j|$ can exceed exponent bounds; clamping $z = \operatorname{clip}(\theta_j / T, -80, 80)$ inside the fused kernel eliminates \texttt{expf} overflow/NaN while preserving exact IEEE-754 single-precision behavior everywhere inside the active transition band ($\sig(-80) < 10^{-34}$).
+\end{itemize}
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}
+\begin{axis}[
+    width=0.82\textwidth, height=5.2cm,
+    xlabel={Latent variable $\theta$},
+    ylabel={Relaxed value $h(\theta)$ and gradient weight},
+    xmin=-2.5, xmax=2.5, ymin=-0.05, ymax=2.2,
+    legend pos=north west,
+    legend style={font=\footnotesize, draw=none, fill=white, fill opacity=0.85},
+    grid=both, grid style={gray!15}
+]
+\addplot[cCallum, thick, domain=-2.5:2.5, samples=120] {1/(1+exp(-x/1.0))};
+\addlegendentry{$h(\theta),\; T=1.0$ (early grayscale exploration)}
+
+\addplot[cAccent, very thick, domain=-2.5:2.5, samples=160] {1/(1+exp(-x/0.15))};
+\addlegendentry{$h(\theta),\; T=0.15$ (mid-run transition)}
+
+\addplot[cGrad, very thick, dashed, domain=-2.5:2.5, samples=220] {1/(1+exp(-x/0.02))};
+\addlegendentry{$h(\theta),\; T=0.02$ (near-binary commitment)}
+
+\addplot[cTeal, thick, dotted, domain=-2.5:2.5, samples=160] {0.25*(1/0.15)*exp(-x/0.15)/(1+exp(-x/0.15))^2 * 1.0};
+\addlegendentry{Scaled gradient envelope $\propto \frac{1}{T} h(1-h)$ ($T=0.15$)}
+\end{axis}
+\end{tikzpicture}
+\caption{Annealed sigmoid mapping $h = \sig(\theta/T)$ across the cooling schedule. High initial temperature permits smooth global gray-level exploration; low final temperature localizes gradient updates to uncertain mirrors near $\theta = 0$ and suppresses quantization shock upon final hard thresholding $h_{\mathrm{bin}} = \mathbb{I}[\theta > 0]$.}
+\label{fig:annealing}
+\end{figure}
+
+\subsection{Why Explicit Binary Penalties Often Harm Rather Than Help}
+
+It is tempting to append an explicit binarization penalty such as $L_{\mathrm{bin}} = \lambda_{\mathrm{bin}} \sum_j h_j(1 - h_j)$ alongside temperature annealing, forcing all mirrors to $0$ or $1$ more aggressively. However, note the gradient of this penalty with respect to $\theta_j$:
+\[
+\frac{\partial}{\partial \theta_j}\bigl[h_j(1-h_j)\bigr]
+= (1 - 2h_j)\frac{h_j(1-h_j)}{T},
+\]
+which acts purely locally on each pixel in proportion to its current distance from $0.5$, \emph{irrespective} of whether flipping that mirror helps or hurts the optical field. If $\lambda_{\mathrm{bin}}$ turns on early, uncertain mirrors get prematurely pushed to whichever side of $\theta_j = 0$ they momentarily occupy due to initial random phase noise, creating irreversible topological defects. Geometric temperature cooling combined with the linear-gain normalization of Adam (Section~\ref{sec:wirtinger}) achieves near-exact binarization naturally ($T_1 = 0.005$ already leaves $>99.9\%$ of mirrors essentially binary) without introducing an uncalibrated pixel-wise repulsion term.
+
+\bridge{sec:loss}{Having transformed discrete mirrors into smooth real variables $\theta \in \mathbb{R}^{N_x \times N_y}$, we must now design an objective function $L(g(h))$ that inherits IFTA's target-scale invariance while directly suppressing the rare, isolated bright speckles that dominate trapped-ion crosstalk.}
+
+%=====================================================================================================
+\section{A Scale-Invariant, Crosstalk-Aware Loss Function}
+\label{sec:loss}
+%=====================================================================================================
+
+A naive mean-squared-error loss $\|g - s P\|_2^2$ fails on two fronts for trapped-ion holography: first, if the target scale $s$ is slightly miscalibrated against what the binary mask can deliver, the optimizer wastes precious degrees of freedom scaling the spot amplitudes instead of cleaning the background; second, a tiny bright speckle of amplitude $\sqrt{10^{-4}} = 10^{-2}$ contributes negligibly to an $L_2$ average over $10^5$ window pixels yet ruins a quantum logic gate.
+
+\begin{intuition}[Intuition \& Analogy: A Judge Scoring Musical Pitch and Stray Squeaks]
+Suppose you are training a choir to hold a pure musical chord inside a quiet concert hall. An overly rigid vocal coach insists that every singer hit an exact decibel target (fixed $s P$). If the room acoustics naturally damp the chord by $3\%$ ($\eta_{\mathrm{actual}} < s^2$), the rigid coach forces the singers to strain their voices, accidentally producing harsh squeaks in the background just to squeeze out $3\%$ more volume. A smarter coach (the \emph{scale-invariant projection loss}) first measures the actual overall volume of the chord---through the best-fit complex factor $c$---and asks only whether the \emph{shape} and \emph{relative phases} match the score after accounting for overall volume and global phase.
+
+Even that smarter coach can miss a critical flaw if they grade solely on \emph{average} room quietness ($L_1$, mean-squared error): $99{,}999$ silent seats easily drown out one loud cough in row 4. To silence the cough, you pair the average shape grade ($L_1$) with a \emph{megaphone penalty} ($L_2$, a high-order $q$-norm power mean) that amplifies loud outliers exponentially relative to tiny background noise. Raising errors to the $q$-th power means an outlier 10 times brighter than the background counts $10^{2q}$ times more heavily---for $q = 4$, that is a factor of $10^8$! So the optimizer drops everything to squash the worst stray light first.
+\end{intuition}
+
+\subsection{Exact Formulation of the Baseline Two-Term Loss}
+
+Let $g = \M(A \odot h) \in \mathbb{C}^{W_x \times W_y}$ be the simulated complex field in the signal window $W$ of area $N_W = W_x W_y$, and let $P \in \mathbb{C}^{W_x \times W_y}$ be the unnormalized target field scaled by a user-chosen diffraction headroom factor $s > 0$ (target field $sP$).
+
+For the first term, we factor out any global complex scale difference between $g$ and $sP$ by computing the analytical best-fit complex scalar:
+\begin{equation}
+\label{eq:best-fit-c}
+c(g) = \frac{\langle sP,\, g\rangle_W}{\|sP\|_W^2 + \varepsilon}
+= \frac{\sum_{w \in W} \overline{(sP)_w}\, g_w}{\sum_{w \in W} |(sP)_w|^2 + \varepsilon},
+\end{equation}
+where $\varepsilon = 10^{-12}$ prevents zero division. The residual between the actual field and its best-fit projection onto $sP$ is:
+\begin{equation}
+\label{eq:r1}
+r_1(g) = g - c(g)\, sP,
+\end{equation}
+whose normalized mean-squared amplitude defines the \textbf{scale-invariant fidelity loss}:
+\begin{equation}
+\label{eq:L1}
+L_1(g) = \frac{\sum_{w \in W} |g_w - c(g)\, sP_w|^2}{\sum_{w \in W} |sP_w|^2 + \varepsilon}
+= \frac{\|g - c(g)\, sP\|_W^2}{\|sP\|_W^2 + \varepsilon}.
+\end{equation}
+Notice a remarkable geometric property: $L_1$ is invariant to any non-zero rescaling $g \mapsto \lambda g$ ($\lambda \in \mathbb{C}\setminus\{0\}$) because $c(\lambda g) = \lambda c(g)$ implies $L_1(\lambda g) = L_1(g)$ whenever $\varepsilon \to 0$. In fact, $1 - L_1$ equals the squared cosine similarity (optical amplitude fidelity) $| \langle P, g \rangle_W |^2 / (\|P\|_W^2 \|g\|_W^2)$ multiplied by $\|g\|_W^2 / \|sP\|_W^2$? Careful! Let us check accurately: writing $g = c(g)\, sP + r_1$ with $\langle sP, r_1 \rangle_W = 0$ (Pythagorean orthogonality!), we actually have
+\[
+\|g - c sP\|_W^2 = \|g\|_W^2 - |c|^2 \|sP\|_W^2 = \|g\|_W^2 \bigl(1 - F_{\mathrm{amp}}(g, P)\bigr),
+\]
+so $L_1(g) = \frac{\|g\|_W^2}{\|sP\|_W^2} \bigl(1 - F_{\mathrm{amp}}(g, P)\bigr)$! Thus, $L_1$ automatically ignores overall phase and scale mismatch in its projection residual $r_1$ while retaining gentle proportionality to actual delivered power $\|g\|_W^2$---preventing the trivial collapse $g \to 0$.
+
+For the second term, we evaluate a fixed-scale residual relative to $sP$ directly:
+\begin{equation}
+\label{eq:r2-ixloss}
+r_2(g) = g - sP,
+\qquad
+\IX_{\mathrm{loss}, w}(g) = \frac{|g_w - sP_w|^2}{\max_{v \in W} |sP_v|^2 + \varepsilon},
+\end{equation}
+and aggregate across the window $W$ using a high-order power mean of order $q \ge 1$ (default $q = 4$):
+\begin{equation}
+\label{eq:L2}
+L_2(g) = \left( \frac{1}{N_W} \sum_{w \in W} \bigl(\IX_{\mathrm{loss}, w}(g)\bigr)^q \right)^{1/q}.
+\end{equation}
+The composite baseline objective is:
+\begin{equation}
+\label{eq:L-total}
+L(g) = L_1(g) + \alpha\, L_2(g),
+\end{equation}
+with default crosstalk weight $\alpha = 1.0$.
+
+\subsection{Why the Loss Uses $g - sP$ While Evaluation Reports $g - c_{\mathrm{metric}} P$}
+
+A rigorous audit of the baseline algorithm exposes a crucial subtlety that was briefly noted in Eq.~\eqref{eq:ix-metric}: the optimization loss normalizes its $q$-norm term using $r_2 = g - sP$ and denominator $\max_W |sP|^2$, whereas the physical evaluation metric computes $\IX_{\mathrm{metric}, w} = |g_w - c_{\mathrm{metric}} P_w|^2 / \max_W |c_{\mathrm{metric}} P|^2$ using the post-hoc best-fit $c_{\mathrm{metric}} = \langle P, g\rangle_W / \|P\|_W^2$. Let us prove the exact relationship between the two!
+
+\begin{proposition}[Exact Relation Between $\IX_{\mathrm{loss}}$ and $\IX_{\mathrm{metric}}$]
+Define $\tilde{c} = c(g) = c_{\mathrm{metric}} / s$, so $c_{\mathrm{metric}} P = \tilde{c}(sP)$. Then everywhere in the window $W$:
+\begin{equation}
+\label{eq:ix-relation}
+\IX_{\mathrm{loss}, w}(g)
+= |\tilde{c}|^2\, \IX_{\mathrm{metric}, w}(g)
++ \frac{2 \RE\!\bigl[\overline{(\tilde{c} - 1)}\, \overline{(sP)_w}\, (g_w - \tilde{c} (sP)_w)\bigr] + |\tilde{c}-1|^2 |sP_w|^2}{\max_v |sP_v|^2 + \varepsilon}.
+\end{equation}
+Outside target spots, where $|P_w| \ll \max_v |P_v|$ (exponentially small Gaussian tails), $sP_w \approx 0$ and therefore:
+\begin{equation}
+\label{eq:ix-ratio}
+\IX_{\mathrm{loss}, w}(g) \approx |\tilde{c}|^2\, \IX_{\mathrm{metric}, w}(g)
+= \left(\frac{|c_{\mathrm{metric}}|}{s}\right)^2 \IX_{\mathrm{metric}, w}(g)
+\qquad (\text{at dark background pixels}).
+\end{equation}
+\end{proposition}
+
+Equation~\eqref{eq:ix-ratio} resolves a major empirical mystery uncovered during ablations! Why cannot we simply optimize the $q$-norm on $g - c(g) sP$? In numerical experiments on a 10-ion pattern, replacing $r_2 = g - sP$ with $r_2 = g - c(g) sP$ caused 10-ion fidelity to drop from $0.9986$ to $0.9924$. Why? Because differentiating $L_2(g - c(g)sP)$ lets the optimizer shrink $\|g\|_W \to 0$ (which shrinks $|c|$ and $r_2$ inside dark zones) or distort $c(g)$ to game the worst pixel! By contrast, using the fixed target $r_2 = g - sP$ anchors $c(g) \to 1$ at the bright target peaks (forcing the physical delivered field to actually reach the requested scale $s$), while Eq.~\eqref{eq:ix-ratio} guarantees that once the spots reach $sP$ ($|\tilde{c}| \approx 1$), $\IX_{\mathrm{loss}}$ matches $\IX_{\mathrm{metric}}$ directly at every background pixel!
+
+\subsection{The Headroom Scale Factor $s$: Diffraction Limit vs.\ Crosstalk Penalty}
+
+We can now understand Figure~\ref{fig:scale-tradeoff} rigorously from Parseval's theorem (Eq.~\eqref{eq:parseval}--\eqref{eq:eff-trap}) and Eq.~\eqref{eq:ix-ratio}.
+\begin{itemize}[leftmargin=1.5em]
+\item \textbf{Below the binary ceiling ($s \le 1.3$):} Setting $s = 1.3$ instead of $s = 1.0$ multiplies desired target intensity by $1.3^2 = 1.69\times$ ($+69\%$ optical power on the ions!) because the real binary cosine amplitude $2/\pi \approx 0.6366$ exceeds the Lee grating fundamental $1/\pi$ in peak amplitude headroom whenever beam amplitude is concentrated near the center (as in a Gaussian laser). At $s = 1.3$, $1$-ion power rises from $0.2117\%$ to $0.3575\%$ while $\Cmax \approx 1\text{--}2\times 10^{-6}$ remains excellent.
+\item \textbf{Above the physical binary ceiling ($s \gg s_{\max}$):} Once $s$ exceeds the maximum amplitude physically realizable by the binary mask under pupil $A$, we inevitably have $|\tilde{c}| = |c_{\mathrm{metric}}| / s < 1$. Look at what happens in Eq.~\eqref{eq:ix-relation}: at the bright target pixels, $(1 - \tilde{c}) s P_w$ becomes a \emph{massive} constant amplitude shortfall that completely swamps the faint dark-zone speckles! Because $L_2$ raises errors to the $q$-th power, the optimizer abandons crosstalk suppression and throws all degrees of freedom at chasing an unachievable target amplitude. Meanwhile, $\IX_{\mathrm{metric}}$ is blown up by $1/|\tilde{c}|^2 > 1$.
+\end{itemize}
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}
+\begin{axis}[
+    width=0.84\textwidth, height=5.4cm,
+    xlabel={Target scale factor $s$ (for 1 of 20 ions, real Bloodstone wavefront)},
+    ylabel={Target spot power $\etaspots$ (\%)},
+    xmin=0.95, xmax=1.75, ymin=0.15, ymax=0.68,
+    axis y line*=left,
+    legend pos=north west,
+    legend style={font=\footnotesize, draw=none, fill=white, fill opacity=0.85},
+    grid=both, grid style={gray!15}
+]
+\addplot[cUnified, very thick, mark=*, mark size=2.3pt] coordinates {
+    (1.0, 0.2097) (1.3, 0.3578) (1.5, 0.4648) (1.7, 0.5925)
+};
+\addlegendentry{Useful power $\etaspots$ (\%)}
+\end{axis}
+\begin{axis}[
+    width=0.84\textwidth, height=5.4cm,
+    xmin=0.95, xmax=1.75, ymin=1e-7, ymax=2e-5,
+    ymode=log,
+    axis y line*=right,
+    axis x line=none,
+    ylabel={Worst-case ion crosstalk $\Cmax$},
+    legend pos=south east,
+    legend style={font=\footnotesize, draw=none, fill=white, fill opacity=0.85}
+]
+\addplot[cGrad, very thick, dashed, mark=square*, mark size=2.3pt] coordinates {
+    (1.0, 9.57e-6) (1.3, 1.43e-6) (1.5, 1.88e-6) (1.7, 1.59e-6)
+};
+\addlegendentry{Physical crosstalk $\Cmax$ (right axis)}
+\end{axis}
+\end{tikzpicture}
+\caption{Physical effect of target scale $s$ on a single-ion hologram using the measured Bloodstone wavefront (20-ion chain geometry, Table~\ref{tab:20ion-scaling}). Raising $s$ from $1.0$ to $1.7$ nearly triples delivered ion power ($0.21\% \to 0.59\%$) while keeping crosstalk near $1.6\times 10^{-6}$, until the binary diffraction ceiling is reached.}
+\label{fig:scale-tradeoff}
+\end{figure}
+
+\subsection{Why the $q$-Norm Attenuates Outliers on Large Windows---And Alternatives}
+
+One critical mathematical vulnerability of Eq.~\eqref{eq:L2} appears when the signal window area $N_W$ grows large (e.g., to enclose a 20- or 50-ion chain). Suppose a single worst pixel has $\IX_0 = 10^{-4}$ while all other $N_W - 1$ pixels are zero. Then
+\begin{equation}
+\label{eq:qn-dilution}
+L_2 = \left( \frac{1}{N_W} \IX_0^q \right)^{1/q} = N_W^{-1/q}\, \IX_0.
+\end{equation}
+Doubling $N_W$ multiplies $L_2$ by $2^{-1/q}$ and multiplies its gradient by $N_W^{-1/q}$! For fixed $\alpha$, widening the signal window silently weakens the crosstalk penalty relative to $L_1$, unless $\alpha$ or the loss aggregation itself compensates for window area.
+
+How can we eliminate this $N_W$-dilution mathematically? Three smooth alternatives preserve full differentiability:
+\begin{enumerate}[leftmargin=1.5em]
+\item \textbf{Unnormalized $q$-norm or site-restricted normalization:} Replacing $N_W$ in Eq.~\eqref{eq:L2} by the fixed area $N_{\mathrm{sites}} = |\Omega_{\bar S}|$ of non-addressed ion zones (Section~\ref{sec:ion-site}) makes the penalty invariant to background window expansion!
+\item \textbf{Smooth Log-Sum-Exp (LSE) maximum:} Defining
+\begin{equation}
+\label{eq:lse}
+L_{\mathrm{LSE}}(e) = \frac{1}{\beta} \log \left( \sum_{k \in \Omega_{\bar S}} \exp(\beta e_k) \right), \qquad e_k = \frac{|g_k|^2}{\max_v |sP_v|^2},
+\end{equation}
+bounds $\max_k e_k \le L_{\mathrm{LSE}} \le \max_k e_k + \frac{\ln |\Omega_{\bar S}|}{\beta}$, converging uniformly to the exact $\max_k e_k$ as $\beta$ increases, with zero power-law dilution and an analytical softmax gradient $\frac{\partial L_{\mathrm{LSE}}}{\partial e_k} = \frac{\exp(\beta e_k)}{\sum_j \exp(\beta e_j)}$.
+\item \textbf{Conditional Value at Risk ($\mathrm{CVaR}_p$ / Top-$K$ mean):} Penalizing the average intensity over only the worst $K$ pixels (or top fraction $p \in (0, 1]$, e.g.\ $p = 1\%$):
+\[
+L_{\mathrm{CVaR}_p}(e) = \min_{\tau \in \mathbb{R}} \left\{ \tau + \frac{1}{p |\Omega_{\bar S}|} \sum_{k \in \Omega_{\bar S}} \max(e_k - \tau, 0) \right\},
+\]
+is convex in the per-pixel intensities $e_k$, completely ignores millions of harmless near-zero pixels, and targets the worst tail directly without steep $q$-th power underflow ($10^{-16}$ in float32 when $\IX \sim 10^{-4}$ and $q = 4$!).
+\end{enumerate}
+Note carefully the numerical range constraint in IEEE-754 single precision (\texttt{float32}): when $\IX \sim 10^{-5}$ and $q = 8$, $\IX^q \sim 10^{-40}$, which \emph{underflows} \texttt{float32} (smallest normal $\approx 1.18\times 10^{-38}$). This explains why $q = 4$ succeeds numerically in \texttt{float32} while naive $q \ge 8$ fails silently unless computed via $\max$-rescaled exponents (identical to stable LSE).
+
+\bridge{sec:wirtinger}{Even with an ideal smooth loss $L(\theta)$, optimizing 4.1~million variables requires an exact analytical gradient that avoids generic automatic-differentiation overhead. Next, we derive every derivative using Wirtinger calculus and uncover why Adam's diagonal preconditioning proves crucial at low temperature.}
+
+%=====================================================================================================
+\section{Exact Wirtinger Calculus, Analytical Adjoint, and Adam Preconditioning}
+\label{sec:wirtinger}
+%=====================================================================================================
+
+Modern deep-learning frameworks treat complex tensors as pairs of real numbers and execute tape-based reverse-mode automatic differentiation. While convenient, autograd materializes large intermediate complex buffers and incurs memory-allocation overhead every step. Deriving the analytical Wirtinger gradient explicitly not only saves memory and multiplies speed by $3\text{--}4\times$, it also lays bare every assumption linking pixel error to mirror voltage $\theta_j$.
+
+\begin{intuition}[Intuition \& Analogy: Walking Backward Through a Mirror Hall]
+Think of how light travels from the DMD to the ion chain (forward pass): every mirror $h_j$ sends out a wavelet weighted by the laser beam $A_j$, and the Fourier lens adds all four million wavelets together to create the pattern $g$ in the ion plane. Now suppose at pixel $w$ in the ion plane, there is an unwanted bright speckle $E_w$ pointing at some complex phase. How do we tell each of the four million mirrors $h_j$ whether turning slightly ON or OFF will cancel that speckle?
+
+By optical reciprocity (the \emph{adjoint pass}), you simply shine the residual error pattern $E$ \emph{backward} from the ion plane through the exact same lens in reverse ($\M^H E$)! Each mirror $j$ sits under the resulting back-propagated error wave $(\M^H E)_j$ and compares it to the incoming laser wave $A_j$ striking that mirror. If the two waves are \emph{in phase} ($\RE[\overline{A_j} (\M^H E)_j] > 0$), making mirror $j$ slightly brighter would reinforce the unwanted speckle---so the optimizer pushes $h_j$ \emph{down}. If they are \emph{out of phase} ($\RE[\overline{A_j} (\M^H E)_j] < 0$), brightening mirror $j$ injects an anti-wavelet that cancels the speckle---so the optimizer pushes $h_j$ \emph{up}. Notice the uncanny physical elegance: computing all 4,096,000 exact gradients requires just \emph{one} backward pass of the Fourier lens!
+\end{intuition}
+
+\subsection{Wirtinger Calculus Primer for Real-Valued Objectives}
+
+Consider a real-valued scalar function $L(g)$ of a complex field $g \in \mathbb{C}^{N_W}$ where $g = x + i y$ ($x, y \in \mathbb{R}^{N_W}$). Although $L$ is not holomorphic in $g$ (every non-constant real-valued function fails the Cauchy--Riemann equations), it is smooth as a function of $(x, y)$. Define the Wirtinger differential operators componentwise:
+\begin{equation}
+\label{eq:wirtinger-defs}
+\frac{\partial}{\partial g_w} \equiv \frac{1}{2}\left(\frac{\partial}{\partial x_w} - i\frac{\partial}{\partial y_w}\right),
+\qquad
+\frac{\partial}{\partial \overline{g_w}} \equiv \frac{1}{2}\left(\frac{\partial}{\partial x_w} + i\frac{\partial}{\partial y_w}\right).
+\end{equation}
+For any small perturbation $\delta g = \delta x + i \delta y$, the first-order change in a real function $L$ expands symmetrically as:
+\begin{equation}
+\label{eq:wirtinger-diff}
+\delta L
+= \sum_w \left(\frac{\partial L}{\partial x_w} \delta x_w + \frac{\partial L}{\partial y_w} \delta y_w\right)
+= 2 \RE \sum_w \frac{\partial L}{\partial \overline{g_w}} \, \overline{\delta g_w}
+= 2 \RE\, \langle \nabla_{\overline{g}} L,\, \delta g \rangle_W,
+\end{equation}
+because $\overline{\partial L / \partial g_w} = \partial L / \partial \overline{g_w}$ for real-valued $L$, and we use the complex inner product $\langle u, v \rangle = \sum_k \overline{u_k} v_k$ (linear in the second argument, conjugate-linear in the first). Defining the \emph{complex residual error vector} $E \in \mathbb{C}^{N_W}$ via
+\begin{equation}
+\label{eq:E-def}
+E_w \equiv 2 \frac{\partial L}{\partial \overline{g_w}},
+\qquad\text{so that}\qquad
+\delta L = \RE\,\langle E,\, \delta g \rangle_W = \RE \sum_{w \in W} \overline{E_w}\, \delta g_w,
+\end{equation}
+gives immediate chain-rule propagation through any linear operator $\mathcal{M}$ and real variable $h \in \mathbb{R}^{N_x \times N_y}$.
+
+\subsection{Exact Chain Rule to Mirror Gradients $\partial L / \partial h_j$}
+
+Substitute $\delta g = \M(A \odot \delta h)$ with $\delta h \in \mathbb{R}^{N_x \times N_y}$ into Eq.~\eqref{eq:E-def} and invoke the Hermitian adjoint identity $\langle E, \M(u)\rangle_W = \langle \M^H E, u\rangle_{\Omega}$:
+\begin{align}
+\label{eq:adjoint-chain}
+\delta L
+&= \RE\,\langle E,\, \M(A \odot \delta h) \rangle_W
+= \RE\,\langle \M^H E,\, A \odot \delta h \rangle_{\Omega} \nonumber\\
+&= \RE \sum_{j} \overline{(\M^H E)_j}\, A_j\, \delta h_j
+= \sum_j \RE\!\bigl[\overline{A_j}\, (\M^H E)_j\bigr] \delta h_j,
+\end{align}
+using $\RE(\overline{z}) = \RE(z)$ in the final step. Therefore, the exact partial derivative with respect to every mirror transmittance $h_j \in \mathbb{R}$ is:
+\begin{equation}
+\label{eq:dL-dh}
+\frac{\partial L}{\partial h_j} = \RE\!\Bigl[\overline{A_j}\, \bigl(\M^H E\bigr)_j\Bigr],
+\qquad
+\frac{\partial L}{\partial \theta_j} = \frac{\partial L}{\partial h_j}\, \frac{h_j(1 - h_j)}{T}.
+\end{equation}
+\begin{pitfall}[Consequence of Conjugate Sign]
+Notice carefully that in $\RE[\overline{A_j}\, (\M^H E)_j]$, the input beam $A_j$ is conjugated, \emph{not} the back-propagated field $(\M^H E)_j$, because $\overline{z_1} z_2$ has the same real part as $z_1 \overline{z_2}$. If an implementation mistakenly drops the conjugation on $A_j$ while using the un-conjugated unitary FFT adjoint, phase errors invert and optimization immediately diverges!
+\end{pitfall}
+
+\subsection{Closed-Form Window Error Vectors $E_1$ and $E_2$}
+
+We now compute $E = E_1 + \alpha E_2$ analytically for Eq.~\eqref{eq:L-total}.
+
+\paragraph{1. Scale-invariant projection term $L_1$:} Let $Z_1 = \sum_{w \in W} |sP_w|^2 + \varepsilon$, and recall $r_{1,w} = g_w - c\, sP_w$ where $c = \langle sP, g\rangle_W / Z_1$. For a small variation $\delta g$, $\delta c = \langle sP, \delta g \rangle_W / Z_1$, hence $\delta r_1 = \delta g - \delta c\, sP$. Differentiating $L_1 = Z_1^{-1} \langle r_1, r_1 \rangle_W$:
+\begin{equation}
+\label{eq:dL1-derive}
+\delta L_1
+= \frac{2}{Z_1} \RE\,\langle r_1,\, \delta r_1 \rangle_W
+= \frac{2}{Z_1} \RE\Bigl[ \langle r_1,\, \delta g \rangle_W - \delta c\, \langle r_1,\, sP \rangle_W \Bigr]
+= \frac{2}{Z_1} \RE\,\langle r_1,\, \delta g \rangle_W,
+\end{equation}
+because the best-fit projection residual $r_1$ is strictly \emph{orthogonal} to $sP$ up to the $O(\varepsilon/Z_1)$ stabilizer:
+\[
+\langle sP,\, r_1 \rangle_W = \langle sP,\, g \rangle_W - c\,\|sP\|_W^2 = \varepsilon\, c \approx 0.
+\]
+Comparing Eq.~\eqref{eq:dL1-derive} against Eq.~\eqref{eq:E-def} yields the exact residual (including the tiny non-zero $\varepsilon$ correction retained in code for exact finite-difference verification):
+\begin{equation}
+\label{eq:E1}
+E_{1, w} = \frac{2}{Z_1}\left( r_{1,w} - \frac{\langle sP, r_1 \rangle_W}{Z_1}\, sP_w \right)
+\approx \frac{2}{Z_1} \bigl(g_w - c\, sP_w\bigr).
+\end{equation}
+Appendix~\ref{app:proofs} confirms every step via explicit Wirtinger quotient differentiation.
+
+\paragraph{2. Power-mean crosstalk term $L_2$:} Let $Z_2 = \max_{v \in W} |sP_v|^2 + \varepsilon$, $r_{2,w} = g_w - sP_w$, and $e_w = |r_{2,w}|^2 / Z_2$. Differentiating $L_2 = (N_W^{-1} \sum_w e_w^q)^{1/q}$ gives:
+\[
+\delta L_2
+= \frac{1}{q} L_2^{1 - q} \cdot \frac{1}{N_W} \sum_{w \in W} q e_w^{q-1} \frac{2 \RE(\overline{r_{2,w}}\, \delta g_w)}{Z_2}
+= \RE \sum_{w \in W} \overline{\left[ \frac{2\, L_2^{1-q}}{N_W Z_2} \left(\frac{|r_{2,w}|^2}{Z_2}\right)^{q-1} r_{2,w} \right]} \delta g_w.
+\]
+Notice the algebraically identical numerically safe form implemented in code: dividing $L_2^{1-q} e_w^{q-1} = (e_w / L_2)^{q-1}$ \emph{before} raising to $q - 1$ completely prevents intermediate float32 overflow/underflow! Specifically, whenever $L_2 > 0$:
+\begin{equation}
+\label{eq:E2}
+E_{2, w} = \frac{2}{N_W Z_2} \left(\frac{|g_w - sP_w|^2}{Z_2\, L_2}\right)^{q-1} (g_w - sP_w).
+\end{equation}
+Look at the physical clarity of Eq.~\eqref{eq:E2}: every pixel in $W$ radiates a backward wave proportional to its complex residual $r_{2,w}$, weighted nonlinearly by $(e_w / L_2)^{q-1}$. Quiet pixels where $e_w = 0.1 L_2$ carry weight $0.1^3 = 10^{-3}$; an outlier speckle where $e_w = 10 L_2$ carries weight $10^3 = 1{,}000$---receiving one million times greater adjoint urgency!
+
+\subsection{Why Adam Preconditioning Is Indispensable}
+
+At first glance, one might consider replacing Adam \cite{adam} with plain SGD, Nesterov momentum, or a quasi-Newton method like L-BFGS. Why does Adam decisively outperform unpreconditioned first-order optimizers here (Table~\ref{tab:optim-ablation})? Look back at the chain rule in Eq.~\eqref{eq:dL-dh}:
+\[
+\frac{\partial L}{\partial \theta_j} = \underbrace{\RE\!\bigl[\overline{A_j}\, (\M^H E)_j\bigr]}_{\propto |A_j|}\, \underbrace{\frac{h_j(1 - h_j)}{T}}_{\text{varies by } 10^4\times}.
+\]
+Across the DMD aperture, two physical factors cause the raw gradient magnitude $|\partial L / \partial \theta_j|$ to span many orders of magnitude from pixel to pixel:
+\begin{enumerate}[leftmargin=1.5em]
+\item \textbf{Gaussian illumination profile $|A_j|$:} Center mirrors receive much stronger laser power than outer Gaussian-tail mirrors, creating strong coordinate anisotropy.
+\item \textbf{Sigmoid boundary scaling $h_j(1-h_j)/T$:} During cooling ($T \to 0.005$), uncertain mirrors at $h_j \approx 0.5$ experience gradient amplification $1/(4T) \approx 50$, while slightly committed mirrors ($|\theta_j| \approx 0.05$) suffer suppression by $10^{-4}$!
+\end{enumerate}
+Adam updates each coordinate $\theta_j$ via:
+\begin{equation}
+\label{eq:adam}
+m_t = \beta_1 m_{t-1} + (1 - \beta_1) \nabla_\theta L, \qquad
+v_t = \beta_2 v_{t-1} + (1 - \beta_2) (\nabla_\theta L)^2, \qquad
+\theta_{t+1} = \theta_t - \eta_t \frac{\hat{m}_t}{\sqrt{\hat{v}_t} + \epsilon_{\mathrm{Adam}}},
+\end{equation}
+with $\beta_1 = 0.9$, $\beta_2 = 0.999$, $\epsilon_{\mathrm{Adam}} = 10^{-8}$, and cosine-decayed step size $\eta_t$ ($0.1 \to 0.01$ or similar default schedule). Dividing by $\sqrt{\hat{v}_t}$ normalizes each mirror by its running RMS gradient magnitude! That diagonal preconditioning accomplishes two remarkable things simultaneously:
+\begin{itemize}[leftmargin=1.5em]
+\item It cancels the $|A_j|$ illumination variation so low-intensity rim mirrors can still help destructively cancel background speckles.
+\item Once cooling freezes a mirror ($\nabla_\theta L \to 0$), $m_t$ retains momentum only briefly while $\sqrt{\hat{v}_t}$ decays slowly ($\beta_2 = 0.999$), clamping spurious noise jumps. Removing momentum ($\beta_1 = 0$) drops 5-ion 200-step fidelity from $0.9982$ to $0.9906\text{--}0.9931$, while replacing Adam's unit-step normalization with sign-gradient updates (Lion) drops 10-ion fidelity from $0.9978$ to $0.9947\text{--}0.9951$ because sign steps inject uniform binary quantization jitter even near convergence.
+\end{itemize}
+
+\begin{table}[H]
+\centering
+\caption{Verified architectural and optimizer ablations from the baseline gradient benchmark \cite{shih2021,adam} (using standard Gaussian test inputs; identical post-binarization evaluation).}
+\label{tab:optim-ablation}
+\small
+\begin{tabularx}{\textwidth}{@{}l p{4.2cm} p{3.8cm} X@{}}
+\toprule
+Ablation Variable & Tested Setting & Outcome on Pattern Fidelity & Mechanism \\
+\midrule
+Final temperature $T_1$ & $0.02 \to 0.005 \to 0.001$ (10 ions) & $0.9957 \to 0.9968 \to 0.9969$ & Suppresses quantization shock \\
+Window weighting $K$ & Omitting raised-cosine mask $K$ & Drops to $0.979$ & Unconstrained edge wrap-around \\
+Crosstalk residual & $g - sP$ vs.\ $g - c sP$ in $L_2$ (10 ions) & $0.9986$ vs.\ $0.9924$ & Prevents scale collapse \\
+Optimizer & Adam ($\beta_1=0.9$) vs.\ Lion (10 ions) & $0.9978$ vs.\ $0.9947\text{--}0.9951$ & Smooth step scaling beats sign steps \\
+Momentum $\beta_1$ & $\beta_1=0.9$ vs.\ $\beta_1=0$ (5 ions, 200 steps) & $0.9982$ vs.\ $0.9906\text{--}0.9931$ & Integrates non-stationary cooling path \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\bridge{sec:fast-fourier}{With the analytical Wirtinger adjoint derived, each iteration requires only one forward propagation $\M$ and one adjoint propagation $\M^H$. Yet a naive 2D FFT transforms $4{,}096 \times 4{,}096 = 16.78$~million pixels just to read a tiny window $W$ of $\sim 10^4\text{--}10^5$ pixels. Exploiting this extreme sparsity turns milliseconds into sub-milliseconds---but only up to a precise architectural crossover.}
+
+%=====================================================================================================
+\section{Fast Computational Fourier Optics and GPU Hardware Synergy}
+\label{sec:fast-fourier}
+%=====================================================================================================
+
+How do you compute a small $(W_x \times W_y)$ patch of a $4096 \times 4096$ two-dimensional Fourier transform in $0.45\text{ ms}$ on a GPU? Recognizing that the active DMD array ($1600 \times 2560$) fills only $24\%$ of the padded $4096 \times 4096$ grid and that the signal window covers less than $1\%$ of the Fourier plane transforms the 2D transform into a factored two-stage sparse operator.
+
+\begin{intuition}[Intuition \& Analogy: Searching Only the Relevant Shelf Instead of Reading Every Library Book]
+Imagine a vast library holding 16.8~million books arranged in 4,096 aisles (columns) and 4,096 shelves (rows). A full 2D Fast Fourier Transform (IFFT2) works like cataloguing every single book on every single shelf in the entire building---even though our DMD patterns only sit inside the middle $1600$ shelves, and the trapped ions only read $W_x \approx 65$ columns of the output catalog!
+
+A \emph{pruned 1D-FFT + GEMM operator} (\texttt{\_WindowOperator}) works like a specialized courier: first, it reads only the $1600$ active rows across the array using a fast parallel horizontal 1D transform (\texttt{rFFT/IFFT}), completely ignoring the $2496$ empty zero-padded shelves. Then, instead of running 4,096 vertical transforms for the entire library, it takes the narrow slice of just the $W_y$ columns where the ions live and multiplies by a tiny precomputed cosine/sine matrix (\texttt{GEMM}) to project out only the $W_x$ target rows!
+
+Still, there is a catch: matrix multiplication scales quadratically as $O(W_x W_y)$, whereas an FFT scales as $O(N \log N)$. When the ion chain grows long enough that the window widens past roughly $140$ rows, reading the relevant aisle directly by multiplying matrices eventually takes longer than just cataloguing the whole shelf via FFT---unless you replace that matrix multiply with a second pruned 1D transform (\emph{Zoom DFT})!
+\end{intuition}
+
+\subsection{Exact Factorization of the Restricted Fourier Propagator}
+
+Let $u \in \mathbb{C}^{N_x \times N_y}$ denote the modulated input field $A \odot h$ on the active DMD array ($N_x = 1600$, $N_y = 2560$), which is zero-padded onto the computational grid of size $M_x \times M_y = 4096 \times 4096$ starting at row offset $x_0$ and column offset $y_0$ (with $y_{\mathrm{start}}$ to $y_{\mathrm{end}}$ active columns, centered or offset according to the carrier window). Define the signal window pixel indices:
+\[
+\mathcal{I}_W \subset \{0, \dots, M_x - 1\}, \quad |\mathcal{I}_W| = W_x,
+\qquad
+\mathcal{J}_W \subset \{0, \dots, M_y - 1\}, \quad |\mathcal{J}_W| = W_y.
+\]
+Using separability of the 2D unitary centered IFFT (\texttt{ifftshift} $\to$ \texttt{ifft2} $\to$ \texttt{fftshift}), factor the propagation in Eq.~\eqref{eq:restricted-M} cleanly along axes $y$ (columns, fast axis in C-contiguous memory) and $x$ (rows):
+\begin{equation}
+\label{eq:factor-M}
+\M(u)
+= \bigl(\F_x^{(W_x \times N_x)}\bigr) \Bigl[ \bigl( \F_y^{(W_y \times N_y)}(u^T) \bigr)^T \Bigr].
+\end{equation}
+Let us examine the exact dimensions of the two factors in PyTorch's \texttt{\_WindowOperator}:
+\begin{enumerate}[leftmargin=1.5em]
+\item \textbf{Row-pruned horizontal 1D IFFT ($\F_y$):} Because $u$ has non-zero support only on $N_x = 1600$ rows, we pad $u$ only along columns to width $M_y = 4096$, producing a tensor of shape $1600 \times 4096$ (saving $61\%$ of input transform memory vs.\ $4096 \times 4096$), compute a batched 1D \texttt{ifft} along axis $y$ with norm \texttt{"ortho"}, and immediately slice out the $W_y$ columns indexed by $\mathcal{J}_W$! Call this intermediate slice $Z \in \mathbb{C}^{1600 \times W_y}$ ($1600 \times 420 \approx 6.7 \times 10^5$ complex floats, fitting comfortably inside GPU L2 cache!).
+\item \textbf{Vertical truncated DFT matrix multiply ($\F_x$):} Now we need the $W_x$ output frequencies $\mathcal{I}_W$ from the $1600$ active input rows. Because $u$ is zero on the remaining $2496$ padded rows, the 1D \texttt{ifft} over length $M_x = 4096$ collapses exactly to a compact matrix product:
+\begin{equation}
+\label{eq:gemm-fwd}
+g = D_{\mathrm{fwd}}\, Z,
+\qquad
+(D_{\mathrm{fwd}})_{w_x, n_x}
+= \frac{\sigma_{\mathrm{out}}(w_x)\, \sigma_{\mathrm{in}}(n_x)}{\sqrt{M_x}}
+\exp\!\left( +2\pi i\, \frac{\mathcal{I}_W(w_x)\, (x_0 + n_x)}{M_x} \right),
+\end{equation}
+where $\sigma_{\mathrm{in}}, \sigma_{\mathrm{out}} \in \{\pm 1\}$ absorb the deterministic \texttt{ifftshift}/\texttt{fftshift} phase signs without needing any runtime array shifts!
+\end{enumerate}
+
+Wait---what is the exact Hermitian adjoint $\M^H(E)$ of Eq.~\eqref{eq:factor-M}? Reversing the two linear operators in conjugate-transpose order gives:
+\begin{equation}
+\label{eq:factor-MH}
+\M^H(E) = \Bigl(\F_y^{(W_y \times N_y)}\Bigr)^H \Bigl[ D_{\mathrm{fwd}}^H\, E \Bigr],
+\end{equation}
+where:
+\begin{enumerate}[leftmargin=1.5em]
+\item $Z_{\mathrm{adj}} = D_{\mathrm{fwd}}^H\, E \in \mathbb{C}^{N_x \times W_y}$ computes the matrix product (split into real/imaginary Tensor-Core TF32 GEMMs or batched cuBLAS \texttt{cgemm}) in just $\sim 0.15\text{ ms}$;
+\item Placing $Z_{\mathrm{adj}}$ into columns $\mathcal{J}_W$ of a zeroed $1600 \times 4096$ buffer, running one batched 1D \texttt{fft} (exact inverse of unitary \texttt{ifft}!) with norm \texttt{"ortho"}, and slicing the active DMD columns $[y_0 : y_0 + N_y]$ recovers $(\M^H E) \in \mathbb{C}^{1600 \times 2560}$ to machine precision!
+\end{enumerate}
+
+\subsection{Why Zoom DFT (or Bluestein CZT) Extends Fast Propagation to Arbitrary Windows}
+
+Look at the computational complexity of the matrix multiply $D_{\mathrm{fwd}}\, Z$ in Eq.~\eqref{eq:gemm-fwd}:
+\[
+\text{FLOPs}(D_{\mathrm{fwd}} Z) \propto N_x W_x W_y.
+\]
+When the signal window is compact (e.g.\ $65 \times 420$ for a linear ion chain), $D_{\mathrm{fwd}}$ is a tiny $65 \times 1600$ matrix, completing the forward GEMM in $0.27\text{ ms}$ on our workstation GPU (versus $0.667\text{ ms}$ for a full $4096\times 4096$ \texttt{ifft2}+\texttt{fft2} pair).
+
+However, what if we address a 2D ion crystal or a tall calibration grid where $W_x \in \{192, 256, 384\}$? An elegant alternative uses the \textbf{Zoom DFT / Chirp-Z Transform (CZT)} \cite{hu2020}, or equivalently a pruned vertical 1D IFFT+slice over length $M_x = 4096$ whenever $W_x$ grows large:
+\begin{itemize}[leftmargin=1.5em]
+\item \textbf{Two-step Zoom DFT:} Replace the $W_x \times N_x$ GEMM with a batched 1D \texttt{ifft} of length $M_x$ on just the $W_y$ kept columns ($W_y \times 4096$), followed by slicing $\mathcal{I}_W$. Its cost scales only as $O(W_y M_x \log M_x)$, completely independent of $W_x$!
+\item \textbf{Bluestein CZT \cite{hu2020}:} If sub-pixel arbitrary non-uniform output spacing or odd $M_x$ were ever needed, multiplying by a quadratic phase chirp converts the DFT sum into a discrete convolution of length $\ge N_x + W_x - 1$, evaluated via 1D FFTs.
+\end{itemize}
+Table~\ref{tab:operator-crossover} and Figure~\ref{fig:crossover} show our measured wall-clock operator benchmarks on the laboratory GPU across window sizes from $65\times 420$ up to $384\times 384$. The empirical crossover between the GEMM-based \texttt{\_WindowOperator} and full 2D FFT occurs right around $W_x \approx 130\text{--}150$ rows (\texttt{\_PRUNED\_ROW\_LIMIT = 140} in our implementation): below $140$ rows, GEMM + pruned 1D FFT wins cleanly ($0.454\text{ ms}$ vs.\ $0.667\text{ ms}$); above $140$ rows, full padded 2D \texttt{ifft2}+\texttt{fft2} (with preallocated shift masks) is strictly faster than both GEMM and non-cached Zoom DFT!
+
+\begin{table}[H]
+\centering
+\caption{Measured GPU forward + adjoint propagation latency per iteration across window geometries (compared against full $4096 \times 4096$ \texttt{ifft2} + \texttt{fft2} baseline at $0.667\text{ ms/step}$).}
+\label{tab:operator-crossover}
+\small
+\begin{tabular}{@{}lcccc@{}}
+\toprule
+Window $(W_x \times W_y)$ & Pruned GEMM (ms) & Zoom DFT (ms) & Full $4096^2$ FFT2 (ms) & Optimal Choice \\
+\midrule
+$65 \times 420$ (9--20 ions) & \textbf{0.454} & 0.601 & 0.667 & Pruned GEMM \\
+$128 \times 128$              & \textbf{0.631} & 0.669 & 0.667 & Pruned GEMM \\
+$192 \times 192$              & 0.861          & 0.913 & \textbf{0.667} & Full 2D FFT \\
+$256 \times 256$              & 1.131          & 1.221 & \textbf{0.667} & Full 2D FFT \\
+$384 \times 384$              & 1.618          & 1.886 & \textbf{0.667} & Full 2D FFT \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}
+\begin{axis}[
+    width=0.82\textwidth, height=5.0cm,
+    xlabel={Window height $W_x$ (rows, with square $W_y=W_x$ for $W_x \ge 128$)},
+    ylabel={Fwd + Adj step latency (ms)},
+    xmin=55, xmax=400, ymin=0.3, ymax=2.0,
+    legend pos=north west,
+    legend style={font=\footnotesize, draw=none, fill=white, fill opacity=0.85},
+    grid=both, grid style={gray!15}
+]
+\addplot[cUnified, very thick, mark=*, mark size=2.3pt] coordinates {
+    (65, 0.454) (128, 0.631) (192, 0.861) (256, 1.131) (384, 1.618)
+};
+\addlegendentry{Pruned 1D FFT + GEMM (\texttt{\_WindowOperator})}
+
+\addplot[cTeal, thick, mark=triangle*, mark size=2.5pt] coordinates {
+    (65, 0.601) (128, 0.669) (192, 0.913) (256, 1.221) (384, 1.886)
+};
+\addlegendentry{Two-step Zoom DFT}
+
+\addplot[cGrad, very thick, dashed, domain=55:400, samples=2] {0.667};
+\addlegendentry{Full $4096^2$ \texttt{ifft2}+\texttt{fft2} ($0.667\text{ ms}$)}
+
+\draw[cWarn, dotted, thick] (axis cs:140, 0.3) -- (axis cs:140, 2.0)
+    node[pos=0.12, anchor=west, font=\footnotesize, text=cWarn] {Crossover $W_x \approx 140$};
+\end{axis}
+\end{tikzpicture}
+\caption{Measured empirical latency crossover of restricted Fourier operators versus full $4096^2$ 2D FFT. Automatic dispatch at threshold \texttt{\_PRUNED\_ROW\_LIMIT = 140} guarantees minimum latency across both sparse linear chains and large 2D calibration apertures.}
+\label{fig:crossover}
+\end{figure}
+
+\subsection{Fused Elementwise CUDA Kernels, Memory Roofline, and CUDA Graphs}
+
+Even after pruning the Fourier transform down to $0.42\text{ ms}$ (fwd $0.27\text{ ms}$ + adj $0.15\text{ ms}$), a standard PyTorch optimization loop spends over $2.5\text{ ms}$ launching dozens of elementwise kernels across $N_x N_y = 4.096 \times 10^6$ complex pixels ($h = \sig(\theta/T)$, $u = A \odot h$, gradient projection $\RE[\overline{A} b]$, sigmoid chain rule, Adam $m_t, v_t$, $\theta$ update).
+
+Why is that slow? Every unfused elementwise kernel reads and writes $4.096\times 10^6$ values across off-chip GDDR memory---hitting the \textbf{GPU memory-bandwidth wall}! Fusing the post-adjoint Adam update and next-step forward input synthesis into a single custom CUDA kernel (\texttt{\_GRADIENT\_STEP\_CODE}) eliminates every intermediate round-trip:
+\begin{itemize}[leftmargin=1.5em]
+\item \textbf{Memory traffic per pixel:} In one single fused pass per mirror $j$, the kernel reads $\theta_j, m_j, v_j, \mathrm{Re/Im}(A_j), \mathrm{Re/Im}(b_j)$ and writes updated $\theta_j, m_j, v_j, \mathrm{Re/Im}(u_j^{\mathrm{next}})$---strictly $12 \times 4\text{ B} = 48\text{ B/px}$ ($196.6\text{ MB}$ total per step!).
+\item \textbf{Measured roofline efficiency:} At $0.49\text{ ms}$ kernel execution time on our GPU, sustained memory bandwidth reaches $196.6\text{ MB} / 0.49\text{ ms} \approx 401\text{ GB/s}$---near hardware DRAM saturation!
+\item \textbf{CUDA Graphs:} Because the tensor shapes and control flow inside the annealing loop are fixed once compiled, recording the entire step (pruned forward $\to$ loss error $E$ $\to$ pruned adjoint $\to$ fused Adam/modulation kernel) into a re-executable \emph{CUDA Graph} collapses CPU kernel-launch overhead from $\sim 1\text{ ms}$ to microseconds, yielding a verified total time of \textbf{$0.99\text{ ms/iter}$} ($0.52\text{ s}$ for $500$ iterations, versus $\sim 3.7\text{ ms/iter}$ for PyTorch autograd and $1.68\text{ s}$ for $30$-iteration IFTA!).
+\end{itemize}
+
+\bridge{sec:ion-site}{Armed with a sub-millisecond, exact-adjoint differentiable solver, we can now ask the deepest scientific question of this work: can we redesign the loss, phase freedom, and final binary projection around the \emph{actual trapped-ion physics} to simultaneously break multi-ion power collapse and achieve $10^{-6}$ crosstalk?}
+
+%=====================================================================================================
+\part{The Unified Multi-Objective Framework and Real-Wavefront Results}
+%=====================================================================================================
+
+%=====================================================================================================
+\section{Spatial Error Shaping: Concentrating Silence Where Ions Actually Sit}
+\label{sec:ion-site}
+%=====================================================================================================
+
+Inspecting the baseline loss Eq.~\eqref{eq:L-total} reveals a surprising blind spot: while the trapped ions reside only inside narrow discs $\Omega_S$ (addressed) and $\Omega_{\bar{S}}$ (non-addressed) along a 1D line, the window $W$ contains $W_x \times W_y \approx 27{,}300$ pixels---over $98\%$ of which lie in empty vacuum far away from any ion! Both the baseline gradient solver ($L_2$ over all $W$) and IFTA expend nearly all their optimization budget cleaning speckles in empty space where no ion exists. By decomposing $W$ into physically meaningful spatial zones, we can deliberately sweep unavoidable binary quantization noise out into harmless regions!
+
+\begin{intuition}[Intuition \& Analogy: Sweeping Dust Under the Rug Inside a Clean Room]
+Imagine sweeping a museum gallery floor before opening to VIP guests standing only along one velvet carpet aisle. Think of two cleaners: Cleaner A (baseline $L_2$) obsesses equally over every speck of dust across all 27,000 tiles of the empty ballroom---spending $98\%$ of their effort polishing empty corners, leaving stubborn crumbs near the VIP seats. Cleaner B sweeps lightly around the edges just to keep the room tidy, then uses a high-powered vacuum exclusively around each VIP chair ($\Omega_{\bar{S}}$)!
+
+Because binary diffraction obeys conservation of energy (Parseval's theorem, Section~\ref{sec:metrics}), you can never destroy quantization error altogether---it must go somewhere in the Fourier plane. Spatial error shaping accepts a bit more invisible speckle dust in empty vacuum $\Omega_{\mathrm{bg}}$ (or outside the signal window entirely) in exchange for radical silence right where the dark qubits sit! Where the analogy needs precision is that sweeping noise \emph{too} violently out of $\Omega_{\bar{S}}$ without any global window anchor causes light to pile up right on the border of a guard disk and bleed back into the ion's Gaussian tail---hence you still preserve gentle global control on $\Omega_{\mathrm{bg}}$ plus an explicit margin around each ion site.
+\end{intuition}
+
+\subsection{Three-Region Partition of the Signal Window}
+
+Let the ion chain consist of $M_{\mathrm{tot}}$ fixed traps at IP1 centers $\{\mathbf{r}_1, \dots, \mathbf{r}_{M_{\mathrm{tot}}}\}$, partitioned into an addressed subset $S \subset \{1, \dots, M_{\mathrm{tot}}\}$ ($|S| = M$) and non-addressed dark ions $\bar{S} = \{1, \dots, M_{\mathrm{tot}}\} \setminus S$. For each ion site $i$, define its physical guard disc $B(\mathbf{r}_i, r_{\mathrm{site}})$ of radius $r_{\mathrm{site}} \approx 1.5\, w_0^{\mathrm{IP1}}$ (chosen generously wider than the trap waist $w_0^{\mathrm{IP1}} = 16.854\,\mu\text{m}$ so micromotion and slight pointing drift remain covered). This induces a clean disjoint three-way partition of the window $W$:
+\begin{equation}
+\label{eq:three-regions}
+\Omega_S = \bigcup_{i \in S} B(\mathbf{r}_i, r_{\mathrm{site}}),
+\qquad
+\Omega_{\bar{S}} = \bigcup_{j \in \bar{S}} B(\mathbf{r}_j, r_{\mathrm{site}}) \setminus \Omega_S,
+\qquad
+\Omega_{\mathrm{bg}} = W \setminus \bigl(\Omega_S \cup \Omega_{\bar{S}}\bigr),
+\end{equation}
+depicted schematically in Figure~\ref{fig:spatial-shaping}.
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[scale=0.95]
+% Outer FFT plane
+\fill[gray!6] (-5.5,-2.1) rectangle (5.5,2.2);
+\draw[gray!60, dashed] (-5.5,-2.1) rectangle (5.5,2.2);
+\node[anchor=north west, font=\scriptsize, text=gray!80!black] at (-5.4,2.1) {Unconstrained outer Fourier field ($W^c$: quantization noise sink)};
+
+% Signal window W
+\fill[cHost!45] (-4.5,-1.45) rectangle (4.5,1.60);
+\draw[cAccent, thick] (-4.5,-1.45) rectangle (4.5,1.60);
+\node[anchor=north west, font=\scriptsize\bfseries, text=cAccent] at (-4.35,-0.85) {Signal window $W$ ($\Omega_{\mathrm{bg}}$, weight $w_{\mathrm{bg}} \ll w_{\bar S}$)};
+
+% Ion sites along axis y = 0
+\foreach \x/\isOn/\lbl in {
+    -3.2/0/{1}, -2.4/1/{2}, -1.6/0/{3}, -0.8/0/{4}, 0.0/1/{5},
+    0.8/0/{6}, 1.6/1/{7}, 2.4/0/{8}, 3.2/0/{9}
+} {
+    \ifnum\isOn=1
+        \fill[cGood!25] (\x,0) circle (0.34cm);
+        \draw[cGood, thick] (\x,0) circle (0.34cm);
+        \fill[cGood] (\x,0) circle (0.11cm);
+        \node[below, font=\tiny\bfseries, text=cGood] at (\x,-0.40) {$\lbl \in S$};
+    \else
+        \fill[cWarn!15] (\x,0) circle (0.34cm);
+        \draw[cWarn, dashed, thick] (\x,0) circle (0.34cm);
+        \fill[cWarn!70!black] (\x,0) circle (0.06cm);
+        \node[below, font=\tiny, text=cWarn!80!black] at (\x,-0.40) {$\lbl \in \bar{S}$};
+    \fi
+}
+
+% Annotations
+\draw[<-, cWarn, thick] (-1.6,0.38) -- (-2.4,0.95);
+\node[anchor=south west, font=\scriptsize\bfseries, text=cWarn] at (-4.38,0.98) {$\Omega_{\bar S}$: Crosstalk $L_{\mathrm{dark}}$};
+\draw[<-, cGood, thick] (1.6,0.38) -- (2.3,0.95);
+\node[anchor=south east, font=\scriptsize\bfseries, text=cGood] at (4.38,0.98) {$\Omega_S$: Targets + uniformity $L_{\mathrm{uni}}$};
+\end{tikzpicture}
+\caption{Three-region physical partition of the signal window $W$ inside the unified solver (\texttt{\_IonSiteWindowLossGrad}). Heavy suppression on dark ion discs $\Omega_{\bar S}$ plus explicit uniformity on $\Omega_S$ pushes unavoidable binary quantization speckles into empty vacuum $\Omega_{\mathrm{bg}}$ and outside $W$.}
+\label{fig:spatial-shaping}
+\end{figure}
+
+\subsection{Why Ignoring Global Fidelity Fails---And How Unified Shaping Succeeds}
+
+An earlier laboratory prototype (developed locally as a site-weighted variant of gradient holography using an unnormalized pixelwise MSE plus heavy dark-site intensity weight) encountered two revealing pitfalls when pushed too hard:
+\begin{enumerate}[leftmargin=1.5em]
+\item \textbf{Loss of $N=500$ convergence speed:} Optimizing pure unweighted real/imag MSE across all pixels without $L_1$'s normalized scale invariance and $q$-norm sharpness required $N_{\mathrm{iter}} \approx 5{,}000$ iterations ($12.7\text{ s}$) merely to match what the analytical baseline reaches in $N_{\mathrm{iter}} = 500$ iterations ($0.52\text{ s}$)! Worse, as shown later in Table~\ref{tab:unified-benchmark}, running that prototype at matched $500$ steps yielded lower efficiency and higher crosstalk than baseline IFTA or gradient descent on $1\text{--}3$ ions.
+\item \textbf{Window-edge noise rebound:} If empty background $\Omega_{\mathrm{bg}}$ receives zero penalty inside $W$, the optimizer dumps high-amplitude stray diffraction fringes immediately around the borders of $\Omega_S$ and $\Omega_{\bar{S}}$, degrading pattern quality.
+\end{enumerate}
+
+Our unified loss \texttt{\_IonSiteWindowLossGrad} resolves both problems cleanly by augmenting the fast baseline objective $L_1 + \alpha L_2$ with dedicated dark-ion suppression $L_{\mathrm{dark}}$, spot uniformity $L_{\mathrm{uni}}$, and optional target-only efficiency pressure $L_{\mathrm{eff}}$:
+\begin{equation}
+\label{eq:L-unified}
+L_{\mathrm{unified}}(g)
+= L_1(g)
++ \alpha_{\mathrm{bg}}\, L_2^{(\mathrm{bg})}(g)
++ \alpha_{\mathrm{dark}}\, L_{\mathrm{dark}}(g)
++ \alpha_{\mathrm{uni}}\, L_{\mathrm{uni}}(g),
+\end{equation}
+where each term admits an exact, lightweight Wirtinger residual inside the window $W$:
+
+\paragraph{1. Dark-Ion Crosstalk Penalty ($L_{\mathrm{dark}}$):}
+Define the normalized intensity on every non-addressed ion pixel $k \in \Omega_{\bar{S}}$ relative to the target peak $Z_2 = \max_{v \in W} |sP_v|^2 + \varepsilon$ (fixed anchor preventing amplitude collapse):
+\begin{equation}
+\label{eq:ek-dark}
+e_k = \frac{|g_k|^2}{Z_2}, \qquad k \in \Omega_{\bar{S}}.
+\end{equation}
+Two selectable aggregation modes eliminate the $N_W$-dilution bug (Eq.~\eqref{eq:qn-dilution}):
+\begin{itemize}[leftmargin=1.5em]
+\item \textbf{Site-normalized power mean (\texttt{IonSite $q=4$}):}
+\begin{equation}
+\label{eq:Ldark-q}
+L_{\mathrm{dark}}^{(q)}(g) = \left(\frac{1}{|\Omega_{\bar{S}}|} \sum_{k \in \Omega_{\bar{S}}} e_k^q\right)^{1/q},
+\qquad
+E_{\mathrm{dark}, k}^{(q)} = \frac{2}{|\Omega_{\bar{S}}| Z_2} \left(\frac{e_k}{L_{\mathrm{dark}}^{(q)}}\right)^{q-1} g_k \quad (k \in \Omega_{\bar{S}}).
+\end{equation}
+\item \textbf{Shift-invariant Log-Sum-Exp smooth max (\texttt{IonSite LSE}):}
+To prevent overflow/underflow in \texttt{float32}, write $e_{\max} = \max_{k \in \Omega_{\bar{S}}} e_k$, and evaluate:
+\begin{equation}
+\label{eq:Ldark-lse}
+L_{\mathrm{dark}}^{(\mathrm{LSE})}(g)
+= e_{\max} + \frac{1}{\beta} \log \sum_{k \in \Omega_{\bar{S}}} \exp\!\bigl(\beta(e_k - e_{\max})\bigr),
+\qquad
+E_{\mathrm{dark}, k}^{(\mathrm{LSE})} = \frac{2\, p_k}{Z_2}\, g_k,
+\end{equation}
+where $p_k = \frac{\exp(\beta(e_k - e_{\max}))}{\sum_{j \in \Omega_{\bar{S}}} \exp(\beta(e_j - e_{\max}))}$ is the exact softmax weight concentrated solely on the brightest stray ion pixel! Notice from $L_{\mathrm{dark}}^{(\mathrm{LSE})} \in [e_{\max}, e_{\max} + \beta^{-1} \ln |\Omega_{\bar S}|]$ that $\beta$ acts directly in inverse intensity units: for crosstalk near $e_{\max} \sim 10^{-5}$, $\beta$ should scale with the target scale $1/Z_2$ or use adaptive $\beta$, so $p_k$ meaningfully discriminates $10^{-6}$ speckles from $10^{-5}$ speckles! On single-ion $1$-of-$9$ holograms, properly scaled LSE immediately cuts $\Cmax$ down to $3.43 \times 10^{-7}$ (Section~\ref{sec:synthesis}).
+\end{itemize}
+
+\paragraph{2. Target-Normalized Spot Uniformity Penalty ($L_{\mathrm{uni}}$):}
+Whenever $M = |S| \ge 2$ ions are simultaneously addressed, power mismatch across spots induces uneven Rabi frequencies ($\Omega_i \propto \sqrt{I_i}$). Let $m_i(g)$ denote the peak-region matched power (via Gaussian target template $P^{(i)}$ or local disc integral) of addressed spot $i \in S$, and let $m_i^{\mathrm{tar}}$ be its requested relative power (all equal when uniform). Define the normalized ratio $u_i = m_i(g) / m_i^{\mathrm{tar}}$ with mean $\bar{u} = \frac{1}{M}\sum_{i \in S} u_i$. Crucially, normalizing the variance by $\bar{u}^2$ (coefficient of variation squared):
+\begin{equation}
+\label{eq:Luni}
+L_{\mathrm{uni}}(g) = \frac{1}{M} \sum_{i \in S} \left(\frac{u_i}{\bar{u}} - 1\right)^2,
+\end{equation}
+makes $L_{\mathrm{uni}}$ purely scale-invariant so it never fights the spot brightness scale factor $s$. Appendix~\ref{app:proofs} derives the exact analytical Wirtinger gradient of Eq.~\eqref{eq:Luni}. Empirically across $2$-of-$9$, $3$-of-$9$, and $5$-of-$9$ runs, even small $\alpha_{\mathrm{uni}} \approx 0.05$ holds spot non-uniformity $U$ down to $0.001\text{--}0.003$ ($0.1\%\text{--}0.3\%$!) without hurting crosstalk.
+
+\bridge{sec:free-phase}{Yet even with near-perfect spatial error shaping and $10^{-6}$ crosstalk, fixing equal phases $\phi_i = 0$ across $M$ addressed spots causes total spot efficiency $\etaspots$ to collapse rapidly as $M$ grows---from $0.358\%$ ($1$ ion) down to $0.086\%$ ($5$ ions) and $0.027\%$ ($16$ of $20$ ions)! To shatter that $1/M$ barrier, we uncover and break a hidden optical interference trap.}
+
+%=====================================================================================================
+\section{Breaking the Multi-Ion Power Collapse via Phase Optimization}
+\label{sec:free-phase}
+%=====================================================================================================
+
+Before concluding that $0.086\%$ efficiency on $5$ ions is a fundamental diffraction limit of DMDs, let us check why fixing all target phases $\phi_i = 0$ throws away almost $90\%$ of usable laser power. The culprit is not the DMD---it is constructive interference creating an artificially gigantic amplitude spike in the pupil plane.
+
+\begin{intuition}[Intuition \& Analogy: Marching in Step vs.\ Staggered Clapping on a Rope Bridge]
+Suppose five evenly spaced laser spots shine along the ion chain, and you insist that all five spots oscillate in \emph{exact phase lockstep} ($\phi_1 = \phi_2 = \dots = \phi_5 = 0$). Back at the DMD pupil plane, the ideal continuous field needed to form five in-phase spots is the sum of five cosines aligned at zero phase. At the exact center of the DMD---right where the laser beam itself is brightest!---all five waves add up constructively to create a narrow spike $5\times$ taller than the individual waves, while canceling into near-zero valleys almost everywhere else across the mirrors.
+
+Because a DMD is a \emph{passive} mirror array (you can attenuate mirrors by turning them OFF, never amplify them brighter than $100\%$ reflectance), you are forced to scale the \emph{entire} hologram down by $1/5$ in amplitude---or $1/25$ in power!---just so that single central interference spike does not clip past $100\%$. Almost every mirror outside that spike sits mostly dark, throwing away your laser photons.
+
+Now ask: does a trapped ion care whether spot \#1's light wave hits a crest at the exact picosecond that spot \#3 hits a crest, if each ion only feels its \emph{own} local intensity $|\psi_i|^2$ or local Raman intensity? No! If you stagger the phases $\phi_1, \dots, \phi_M$ wisely (like engineers staggering soldiers' footsteps on a suspension bridge, or spreading radio carriers in an OFDM crest-factor problem), the back-propagated pupil field flattens into a smooth, uniform blanket across the entire DMD aperture. Suddenly every illuminated mirror contributes near full strength, boosting multi-ion power by $3\times$ to $13\times$ with zero extra laser hardware!
+\end{intuition}
+
+\subsection{Theorem: Why In-Phase Targets Suffer $1/M$ Binary Efficiency Collapse}
+
+Let us make this exact with a quantitative Fourier crest-factor calculation (complementing Zupancic et al.\ \cite{zupancic2016} on phase-only SLMs and extending it rigorously to passive binary DMDs). Consider $M$ identical narrow spots placed uniformly at positions $x_m = m\, d$ ($m = 0, \dots, M-1$) in the ion plane, illuminated across pupil aperture coordinate $u \in [-L/2, L/2]$ by complex amplitude $A(u) \approx A_0$. By Fourier linearity, the normalized pupil modulation field required before binary thresholding is proportional to:
+\begin{equation}
+\label{eq:pupil-sum}
+\tilde{E}_{\mathrm{pupil}}(u; \bm{\phi})
+= \sum_{m=1}^{M} e^{i(\phi_m - 2\pi x_m u / \Lambda)}.
+\end{equation}
+To implement $\tilde{E}_{\mathrm{pupil}}$ passively on a DMD without clipping ($h(u) \in [0, 1]$), its envelope must be normalized by its peak amplitude across the aperture:
+\[
+\kappa(\bm{\phi}) = \max_{u \in \mathcal{A}} |\tilde{E}_{\mathrm{pupil}}(u; \bm{\phi})|,
+\qquad\text{(crest factor normalized to RMS $\sqrt{M}$: }\mathrm{CF}(\bm{\phi}) = \kappa(\bm{\phi}) / \sqrt{M}\text{)}.
+\]
+The total intensity delivered to all $M$ spots scales inversely with $\kappa(\bm{\phi})^2$:
+\begin{itemize}[leftmargin=1.5em]
+\item \textbf{In-phase targets ($\phi_m \equiv 0$):} At $u = 0$, all $M$ unit vectors add coherently: $\kappa(\mathbf{0}) = M$, giving normalized crest factor $\mathrm{CF}(\mathbf{0}) = \sqrt{M}$! By Parseval's theorem, the fraction of total mirror-transmitted energy captured inside the normalized modulation scales as:
+\begin{equation}
+\label{eq:collapse-law}
+\eta_{\mathrm{spots}}(\mathbf{0}) \propto \frac{1}{\kappa(\mathbf{0})^2} \cdot M \propto \frac{1}{M}
+\qquad (\text{strict } 1/M \text{ total power collapse as } M \text{ grows!}).
+\end{equation}
+Wait: check that scaling on our real Bloodstone 20-ion chain data! At fixed $s=1.3$, moving from $M=1$ ($0.3578\%$) to $M=5$ ($0.0862\%$) to $M=10$ ($0.0432\%$) to $M=16$ ($0.0271\%$) follows almost textbook $1/M$ decay ($0.36\% / 10 \approx 0.036\%$, $0.36\% / 16 \approx 0.023\%$, slightly modified by Gaussian beam tapering)!
+\item \textbf{Optimized phases ($\bm{\phi}^\star$):} If phases are chosen to minimize the peak-to-average power ratio (Schroeder/Newman phases or direct continuous phase optimization), then $\kappa(\bm{\phi}^\star) \approx C_0 \sqrt{M}$ with $\mathrm{CF}(\bm{\phi}^\star) \approx 1.0\text{--}1.3$ \emph{independent of $M$}! Therefore, total delivered useful spot power remains nearly \emph{constant} ($O(1)$, independent of $M$!) instead of collapsing as $1/M$:
+\begin{equation}
+\label{eq:freephase-gain}
+\frac{\eta_{\mathrm{spots}}(\bm{\phi}^\star)}{\eta_{\mathrm{spots}}(\mathbf{0})}
+= \left(\frac{\mathrm{CF}(\mathbf{0})}{\mathrm{CF}(\bm{\phi}^\star)}\right)^2 \propto M.
+\end{equation}
+\end{itemize}
+
+\begin{pitfall}[Physical Condition for Free Relative Phases in Quantum Control]
+When are relative optical phases $\phi_m$ genuinely free parameters for trapped-ion gates, and when must they remain constrained?
+\begin{enumerate}[leftmargin=1.5em]
+\item \textbf{Strictly Valid (Free $\phi_m$):} Single-qubit AC-Stark ($Z$) shifts and stimulated optical pumping depend purely on local beam intensity $I(\mathbf{r}_m) \propto |g(\mathbf{r}_m)|^2$. Even two-photon \emph{co-propagating} Raman gates delivered by a single beam pair on each ion depend only on the \emph{difference} phase between the two Raman frequency tones, canceling any static spatial beam phase $\phi_m$ common to both tones; and independent single-qubit $X/Y$ pulses use ion-by-ion microwave/RF tone phase tracking ($\Delta\phi_{\mathrm{RF}, m}$).
+\item \textbf{Requires Phase Constraints:} Interferometric multi-ion $MS$ gates driven by \emph{non-copropagating} crossed beams where differential phase $\phi_m - \phi_n$ enters directly into spin-spin entanglement phases---unless individual beam phase differences are calibrated once per pattern in the RF waveform controller (feasible for static or pre-compiled spot configurations!).
+\end{enumerate}
+Crucially, because our optimizer supports \emph{both} fixed-phase targets and phase-optimized targets (\texttt{optimize\_spot\_phases}), experiments can choose phase lock only where quantum gate geometry truly requires it.
+\end{pitfall}
+
+\subsection{Fast Smooth Pupil $p$-Norm Crest-Factor Pre-Optimizer}
+
+How do we find optimal spot phases $\bm{\phi}^\star \in \mathbb{R}^M$ before running hologram synthesis? Directly plugging discrete binary optimization into an outer loop over $\bm{\phi}$ would be prohibitively expensive. Instead, \texttt{optimize\_spot\_phases} solves an ultra-fast $M$-variable continuous problem directly in the pupil plane weighted by the actual measured beam illumination $|A|$!
+
+For any candidate phase vector $\bm{\phi} \in \mathbb{R}^M$, compute the exact pupil-plane superposition evaluated across the illuminated aperture grid (subsampled by $4\times$ for speed, using precomputed $M \times N_{\mathrm{sub}}$ Fourier steering vectors $\mathbf{e}_m(u) = e^{-i 2\pi (\mathbf{r}_m \cdot \mathbf{u}) / \Lambda}$):
+\begin{equation}
+\label{eq:pupil-crest}
+E(\bm{\phi}) = \sum_{m=1}^{M} a_m\, e^{i \phi_m}\, \mathbf{e}_m,
+\qquad
+\mathcal{J}_p(\bm{\phi}) = \left( \frac{\sum_{j \in \mathcal{A}_{\mathrm{sub}}} w_j\, \bigl|E_j(\bm{\phi}) / |A_j|\bigr|^p}{\sum_{j \in \mathcal{A}_{\mathrm{sub}}} w_j} \right)^{1/p},
+\end{equation}
+where $w_j = |A_j|^2$ concentrates uniformity on high-power mirrors and $p = 12$ smoothly approximates the $\ell_\infty$ pupil peak ratio $|E_j(\bm{\phi}) / A_j|$! Why divide by $|A_j|$? Because Lee modulation requires $|E_j(\bm{\phi})| / |A_j| \le C$ everywhere inside the pupil, so minimizing the weighted $\ell_p$ norm of the \emph{pupil-normalized amplitude ratio} $E_j / |A_j|$ directly maximizes the achievable binary scale headroom $s_{\max}$!
+
+Starting from Schroeder quadratic phases $\phi_m^{(0)} = -\pi m(m-1)/M$ plus multi-seed restarts, $80\text{--}120$ Adam iterations on this tiny $M$-dimensional problem run in just \textbf{$120\text{--}135\text{ ms}$} total on GPU, reducing crest factor by $1.21\times$ on \texttt{3\_of\_9}, $1.88\times$ on \texttt{5\_of\_9}, and exceeding $3.5\times$ on \texttt{16\_of\_20}!
+
+\subsection{Experimental Scaling Across $M = 1$ to $16$ Ions on Real Bloodstone Wavefronts}
+
+Figure~\ref{fig:20ion-scaling} and Table~\ref{tab:20ion-scaling} summarize our verified GPU benchmarks on a 20-ion chain ($4\,\mu\text{m}$ IP3 spacing $= 67.416\,\mu\text{m}$ IP1, $1\,\mu\text{m}$ IP3 spot waist $= 16.854\,\mu\text{m}$ IP1) using the measured Bloodstone wavefront \texttt{phi0\_amplitude\_FP}. Every single prediction of Eq.~\eqref{eq:collapse-law} and Eq.~\eqref{eq:freephase-gain} holds quantitatively:
+\begin{itemize}[leftmargin=1.5em]
+\item Under \textbf{fixed phases} ($s=1.3$), total useful power collapses monotonically from $0.3578\%$ ($1$ ion) to $0.0862\%$ ($5$ ions), $0.0432\%$ ($10$ ions), and $0.0271\%$ ($16$ ions), while $\Cmax$ climbs steadily into the $2\times 10^{-5}$ regime.
+\item Under \textbf{phase optimization} ($s=1.5$), delivered spot power stays remarkably robust across the entire array: \textbf{$0.3441\%$ ($5$ of $20$)}, \textbf{$0.2531\%$ at $s=1.3$ / $0.3376\%$ at $s=1.5$ ($10$ of $20$)}, and \textbf{$0.3610\%$ ($16$ of $20$)}---a stunning \textbf{$13.3\times$ useful power gain} over fixed-phase $s=1.3$ (and \textbf{$22.6\times$} over baseline $s=1.0$!) while simultaneously \emph{lowering} worst-case crosstalk $\Cmax$ by $4.8\times\mbox{--}8.0\times$ down to $2.4\text{--}4.3 \times 10^{-6}$!
+\end{itemize}
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}
+\begin{axis}[
+    width=0.84\textwidth, height=5.5cm,
+    xlabel={Simultaneously addressed ions $M$ (out of 20-ion chain, real wavefront)},
+    ylabel={Total useful spot power $\etaspots$ (\%)},
+    xmin=0.5, xmax=17, ymin=0.006, ymax=0.85,
+    ymode=log,
+    xtick={1,5,10,16},
+    legend pos=south west,
+    legend style={font=\footnotesize, draw=none, fill=white, fill opacity=0.9},
+    grid=both, grid style={gray!15}
+]
+\addplot[cGrad, very thick, dashed, mark=square*, mark size=2.3pt] coordinates {
+    (1, 0.3578) (5, 0.0862) (10, 0.0432) (16, 0.0271)
+};
+\addlegendentry{Fixed phase ($s=1.3$): $1/M$ collapse ($0.027\%$ at $M=16$)}
+
+\addplot[cUnified, very thick, mark=*, mark size=2.5pt] coordinates {
+    (1, 0.4648) (5, 0.3441) (10, 0.3376) (16, 0.3610)
+};
+\addlegendentry{Phase-optimized ($s=1.5$): flat efficiency ($0.361\%$ at $M=16$, $13.3\times$ gain)}
+\end{axis}
+\end{tikzpicture}
+\caption{Measured total spot power $\etaspots$ vs.\ simultaneously addressed ion count $M \in \{1, 5, 10, 16\}$ inside a 20-ion Bloodstone chain. Fixed target phases suffer catastrophic $1/M$ coherent pupil-spike collapse; fast pre-optimization of spot phases keeps useful power nearly constant ($0.34\text{--}0.46\%$) while lowering crosstalk.}
+\label{fig:20ion-scaling}
+\end{figure}
+
+\begin{table}[H]
+\centering
+\caption{Verified 20-ion chain scaling on real measured Bloodstone wavefront (\texttt{Measured |A|}). Fixed-phase collapse vs.\ fast phase optimization (\texttt{optimize\_spot\_phases}).}
+\label{tab:20ion-scaling}
+\small
+\begin{tabular}{@{}llccp{4.2cm}@{}}
+\toprule
+Target Config & Method \& Scale & Total $\etaspots$ (\%) & Worst $\Cmax$ & Speedup / Power Gain \\
+\midrule
+$1$ of $20$ ions & Fixed phase, $s=1.0$ & $0.2097\%$ & $9.57\times 10^{-6}$ & $1.00\times$ ref \\
+$1$ of $20$ ions & Fixed phase, $s=1.3$ & $0.3578\%$ & $1.43\times 10^{-6}$ & $1.71\times$ power \\
+$1$ of $20$ ions & Fixed phase, $s=1.7$ & $\mathbf{0.5925\%}$ & $\mathbf{1.59\times 10^{-6}}$ & $2.83\times$ power \\
+\midrule
+$5$ of $20$ ions & Fixed phase, $s=1.5$ & $0.1135\%$ & $6.35\times 10^{-6}$ & $1.00\times$ ref \\
+$5$ of $20$ ions & Free-Phase, $s=1.5$  & $\mathbf{0.3441\%}$ & $6.39\times 10^{-6}$ & $\mathbf{3.03\times}$ power \\
+\midrule
+$10$ of $20$ ions & Fixed phase, $s=1.3$ & $0.0432\%$ & $1.94\times 10^{-5}$ & $1.00\times$ ref \\
+$10$ of $20$ ions & Free-Phase, $s=1.3$  & $\mathbf{0.2531\%}$ & $\mathbf{2.43\times 10^{-6}}$ & $\mathbf{5.86\times}$ power, $8.0\times$ less $\Cmax$ \\
+\midrule
+$16$ of $20$ ions & Fixed phase, $s=1.3$ & $0.0271\%$ & $2.05\times 10^{-5}$ & $1.00\times$ ref \\
+$16$ of $20$ ions & Free-Phase, $s=1.5$  & $\mathbf{0.3610\%}$ & $\mathbf{4.30\times 10^{-6}}$ & $\mathbf{13.3\times}$ power ($22.6\times$ vs $s=1$) \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\bridge{sec:rank1}{Continuous optimization produces high-fidelity holograms in half a second, yet hard binarization $\mathbb{I}[\theta > 0]$ always leaves a tiny residual quantization error scattered across borderline mirrors. Can we flip the highest-leverage individual mirrors directly in discrete binary space without spending minutes on brute-force search?}
+
+%=====================================================================================================
+\section{Post-Binarization Rank-1 Discrete Refinement}
+\label{sec:rank1}
+%=====================================================================================================
+
+Even at $T_1 = 0.005$, thresholding $h_{\mathrm{bin}} = \mathbb{I}[\theta > 0]$ is a discontinuous projection that nudges borderline mirrors simultaneously without testing their discrete pair interactions. Classical Direct Binary Search (DBS \cite{seldowitz1987}) flips single pixels and retains improvements, but flipping all $4.1\times 10^6$ pixels via full FFTs would require $4.1\times 10^6$ Fourier transforms---taking hours! By combining analytical gradient pre-screening with an exact rank-1 Fourier update, we evaluate hundreds of discrete flips in just $55\text{--}65\text{ ms}$.
+
+\begin{intuition}[Intuition \& Analogy: Micro-Tuning a Piano Using Exact Resonance Formulas]
+Suppose an automated piano builder has placed 4 million tiny dampers into position (binary thresholding). Out of those 4 million keys, 99.9\% are firmly seated, while a few hundred sit right on a hairline edge where flipping even 5 or 10 keys from OFF to ON can cleanly cancel a faint audible hum at an unaddressed string ($\Cmax$).
+
+You could test flipping every key one by one by striking the entire orchestra and recording the full room acoustics (classical DBS)---far too slow! Instead, notice two gifts from linear wave physics:
+\begin{enumerate}[leftmargin=1.5em]
+\item First, our final analytical gradient $\nabla_h L(h_{\mathrm{bin}})$ already hands us a prioritized "most wanted list" telling us immediately which few hundred mirrors would most strongly decrease the discrete loss if flipped ($\Delta h_j \cdot \frac{\partial L}{\partial h_j} < 0$).
+\item Second, flipping just \emph{one} mirror at DMD position $(x_j, y_j)$ changes the entire $65\times 420$ window field by a single pure plane wave (an exact outer product!). So we do not need a 2D FFT at all: we simply add one scaled cosine/sine sheet to our existing field $g$ in microseconds, check if worst-case dark-ion light $\Cmax$ truly went down without hurting spot balance, and commit the flip!
+\end{enumerate}
+\end{intuition}
+
+\subsection{Exact Rank-1 Single-Mirror DFT Perturbation Identity}
+
+Let $h_{\mathrm{bin}} \in \{0,1\}^{N_x \times N_y}$ be a binary mask whose propagated window field is $g = \M(A \odot h_{\mathrm{bin}}) \in \mathbb{C}^{W_x \times W_y}$. Flipping a single mirror at active index $j = (n_x, n_y)$ changes $h_{\mathrm{bin}}$ by
+\[
+\Delta h_j = 1 - 2 h_{\mathrm{bin}, j} \in \{-1, +1\},
+\qquad
+\Delta u_j = A_j\, \Delta h_j\, e_{(n_x, n_y)},
+\]
+where $e_{(n_x, n_y)}$ is the unit impulse at $(n_x, n_y)$. Substituting this single impulse directly into the separable forward Fourier operator Eq.~\eqref{eq:factor-M} yields a \textbf{rank-1 separable plane wave} across the entire window $W$:
+\begin{equation}
+\label{eq:rank1-delta}
+\Delta g^{(j)}(w_x, w_y)
+= \bigl(\M(\Delta u_j)\bigr)_{w_x, w_y}
+= \bigl(A_j\, \Delta h_j\bigr)\, \psi_x(w_x; n_x)\, \psi_y(w_y; n_y),
+\end{equation}
+where the 1D steering vectors $\psi_x(\cdot; n_x) \in \mathbb{C}^{W_x}$ and $\psi_y(\cdot; n_y) \in \mathbb{C}^{W_y}$ are literally the $n_x$-th column of $D_{\mathrm{fwd}}$ and the scalar-shifted complex exponential along row $\mathcal{J}_W$ of length $M_y$:
+\begin{equation}
+\label{eq:steering-vecs}
+\psi_x(w_x; n_x) = (D_{\mathrm{fwd}})_{w_x, n_x},
+\qquad
+\psi_y(w_y; n_y)
+= \frac{\sigma_{y,\mathrm{out}}(w_y)\, \sigma_{y,\mathrm{in}}(n_y)}{\sqrt{M_y}}
+\exp\!\left( +2\pi i\, \frac{\mathcal{J}_W(w_y)\, (y_0 + n_y)}{M_y} \right).
+\end{equation}
+Crucially, computing $\Delta g^{(j)}$ across $B$ candidate pixels simultaneously takes just one tiny vector-broadcast product of shape $(B, W_x, 1) \times (B, 1, W_y)$ (or even cheaper, evaluated \emph{only} on the $\approx 250$ pixels belonging to $\Omega_S \cup \Omega_{\bar{S}}$!)---eliminating FFTs completely during trial evaluation.
+
+\subsection{Gradient-Guided Candidate Ranking and Monotonic Acceptance}
+
+Because evaluating $10^6$ candidates greedily is unnecessary when continuous Adam has already converged near a local optimum, \texttt{\_discrete\_refine\_rank1} uses a fast, strictly monotonic 3-stage loop:
+\begin{enumerate}[leftmargin=1.5em]
+\item \textbf{Linearized Taylor score:} Evaluate the exact discrete field $g = \M(A \odot h_{\mathrm{bin}})$ and compute one analytical discrete gradient $G = \nabla_h L(h_{\mathrm{bin}}) \in \mathbb{R}^{N_x \times N_y}$ via one adjoint call $\M^H E$. For every mirror $j$, the first-order predicted loss drop upon flipping $j \to 1 - h_{\mathrm{bin}, j}$ is:
+\begin{equation}
+\label{eq:taylor-score}
+\Delta L_{\mathrm{pred}}(j) \approx \Delta h_j\, G_j = (1 - 2 h_{\mathrm{bin}, j})\, G_j.
+\end{equation}
+Select the top $K_{\mathrm{cand}}$ mirrors ($K_{\mathrm{cand}} = 400$ by default) having the most negative predicted drop $\Delta L_{\mathrm{pred}}(j) < 0$ inside the illuminated aperture ($|A_j| > 10^{-3}$).
+\item \textbf{Batched exact evaluation + sequential greedy commit:} Evaluate candidate rank-1 field updates Eq.~\eqref{eq:rank1-delta} across batches, compute the true \emph{post-flip nonlinear loss} $L(g + \Delta g^{(j)})$ (accounting for the exact quadratic $|g + \Delta g|^2$ change ignored by first-order gradients!), and sequentially commit flips whenever $L_{\mathrm{new}} < L_{\mathrm{cur}}$ while refreshing $g \leftarrow g + \Delta g^{(j)}$ in place!
+\end{enumerate}
+
+Wait---why check the true quadratic loss rather than blindly accepting all top-$K$ Taylor candidates in parallel? Because flipping $10$ mirrors simultaneously along the same spatial frequency interacts quadratically ($\sum_{a\neq b} \RE(\overline{\Delta g^{(a)}} \Delta g^{(b)})$), which can overshoot past the minimum! Evaluating exact rank-1 updates sequentially keeps every accepted flip strictly loss-decreasing ($L_{t+1} < L_t$), costs only \textbf{$56\text{--}64\text{ ms}$} total for $400$ candidates, and reliably discovers $3\text{--}10$ extra discrete flips that further shave $\Cmax$ by $15\%\text{--}28\%$ on real wavefronts (e.g.\ \texttt{5\_of\_9}: $3.07\times 10^{-6} \to 2.61\times 10^{-6}$; \texttt{2\_of\_9}: $2.67\times 10^{-6} \to 1.97\times 10^{-6}$).
+
+\bridge{sec:synthesis}{We now possess every building block of the unified binary DMD holography pipeline: hardware optics, noise shaping, exact Wirtinger adjoints, pruned CUDA operators, ion-site loss shaping, phase optimization, and rank-1 discrete cleanup. In the final section, we assemble the complete end-to-end results on real measured Bloodstone wavefronts, test statistical repeatability and optical drift robustness, and lay out the experimental metrology roadmap.}
+
+%=====================================================================================================
+\section{Synthesis on Real Measured Wavefronts, Robustness, and Metrology Outlook}
+\label{sec:synthesis}
+%=====================================================================================================
+
+A computational holography algorithm must ultimately be judged not on idealized unit-amplitude Gaussian simulations, but on \emph{measured aberrated laboratory illumination maps} evaluated strictly after binary quantization across equal physical geometries and wall-clock time. Here we synthesize head-to-head results across every baseline and unified configuration measured on the Bloodstone optical system, analyze statistical dispersion across random seeds, test resilience to uncalibrated Zernike aberration drift, and conclude with a phased experimental metrology protocol.
+
+\begin{intuition}[Intuition \& Analogy: Putting the Prototype Engine Through Track Trials Before Leaving the Pit Lane]
+Building a fast engine in simulation is easy; putting it on the actual bumpy asphalt of the Bloodstone lab optics (complete with dusty mirrors, curved Gaussian edges, and measured Pass-1 wavefront distortions) tells you what survives reality. In these "bench-track trials," every algorithm gets the exact same fuel map (measured $|A| = \texttt{phi0\_amplitude\_FP}$), the exact same track (real Pass-1 focal-plane geometry and $9$-ion chain), and strict physical lap timing.
+
+Even better, before pointing real laser beams into a vacuum chamber full of trapped ions, you run a \emph{weather stability test}: you deliberately shake the simulated mirror phase by $0.05\lambda\text{--}0.10\lambda$ of optical drift (thermal bending, slow mirror creep) to see whether a fragile high-precision hologram cracks under real laboratory vibrations---or holds steady below $10^{-5}$ crosstalk.
+\end{intuition}
+
+\subsection{Head-to-Head Evaluation on Real Measured Bloodstone Wavefronts}
+
+All methods in Table~\ref{tab:unified-benchmark} and Figure~\ref{fig:benchmark-bars} share identical conditions: measured Bloodstone input amplitude \texttt{phi0\_amplitude\_FP}, real Pass-1 focal-plane active window (\texttt{0:1960}), $9$-ion Bloodstone chain ($w_0^{\mathrm{IP3}} = 1.0\,\mu\text{m} \leftrightarrow w_0^{\mathrm{IP1}} = 16.854\,\mu\text{m}$, $4.0\,\mu\text{m}$ IP3 spacing $\leftrightarrow 67.416\,\mu\text{m}$ IP1), and strict post-binarization evaluation. Compare all five algorithm families:
+\begin{enumerate}[leftmargin=1.5em]
+\item \textbf{IFTA ($s=1.0$ vs.\ matched $s=1.3$):} Classical 30-iteration FFT alternating projections \cite{shih2021} runs in $1.68\text{ s}$. Raising $s=1.0 \to 1.3$ already raises $1$-ion power from $0.2117\%$ to $0.3575\%$ and $5$-ion power from $0.0509\%$ to $0.0861\%$, demonstrating why matched-scale comparisons are scientifically mandatory! Yet without crosstalk awareness, $5$-ion worst crosstalk stays high at $\Cmax = 2.36\times 10^{-5}$.
+\item \textbf{Baseline Analytical Gradient ($N=500$, $s=1.3$):} Over $3\times$ faster than IFTA ($0.52\text{ s}$) with comparable or superior $5$-ion crosstalk ($1.34\times 10^{-5}$, already $1.8\times$ cleaner than matched-scale IFTA), confirming that analytical adjoints plus global $q$-norm help immediately.
+\item \textbf{Local Prototype (Pixel-MSE + Site Weight, $N=500$ vs.\ $5000$):} Directly benchmarking the earlier laboratory prototype at equal compute ($N=500$, $1.29\text{ s}$) vs.\ full $5000$-step convergence ($12.7\text{ s}$) reveals both why its spatial site insight was valuable and why losing scale-invariant $L_1$ + fast operators held it back: even after $12.7\text{ s}$ ($24\times$ slower), $3$-of-$9$ and $5$-of-$9$ crosstalk remain at $1.45\times 10^{-5}$ and $1.58\times 10^{-5}$ with slightly lower efficiency ($0.1402\%$ and $0.0861\%$).
+\item \textbf{Unified Fixed-Phase (\texttt{IonSite $q=4$ / LSE}, $s=1.3$):} In $0.62\text{--}0.64\text{ s}$ ($2.6\times$ faster than IFTA, $20\times$ faster than the $5000$-step prototype), \texttt{IonSite $q=4$} cuts fixed-phase $\Cmax$ below every prior baseline simultaneously: $2.67\times 10^{-6}$ (\texttt{2\_of\_9}), $7.45\times 10^{-6}$ (\texttt{3\_of\_9}), and $7.84\times 10^{-6}$ (\texttt{5\_of\_9}), while \texttt{LSE} achieves \textbf{$3.43\times 10^{-7}$} on single-ion \texttt{1\_of\_9}.
+\item \textbf{Full Unified Framework (\texttt{FreePhase + IonSite + Rank-1}, $N=500+R400$):} On multi-ion addressing (\texttt{5\_of\_9}), adding $135\text{ ms}$ phase pre-optimization + $60\text{ ms}$ rank-1 discrete cleanup runs in \textbf{$0.802\text{ s}$ total} (still $>2\times$ faster than IFTA!) while multiplying useful spot power by \textbf{$2.96\times$} ($0.0861\% \to \mathbf{0.2549\%}$), suppressing spot non-uniformity to \textbf{$U = 0.001$ ($0.1\%$)}, and slashing worst-case crosstalk by \textbf{$9.0\times$} vs.\ matched-scale IFTA ($\mathbf{2.61\times 10^{-6}}$ vs.\ $2.36\times 10^{-5}$)! Running an anytime reduced budget ($N=300+R400$) reaches $0.2551\%$ power and $3.47\times 10^{-6}$ crosstalk in just \textbf{$0.560\text{ s}$} ($3\times$ faster than IFTA).
+\end{enumerate}
+
+\begin{table}[H]
+\centering
+\caption{Head-to-head real-wavefront benchmark (\texttt{Measured |A| = phi0\_amplitude\_FP}, 9-ion Bloodstone chain, strict post-binarization evaluation).}
+\label{tab:unified-benchmark}
+\small
+\begin{tabular}{llcccc}
+\toprule
+Task & Algorithm Variant & Time (s) & $\etaspots$ (\%) & Worst $\Cmax$ & Uniformity $U$ \\
+\midrule
+\multirow{6}{*}{\texttt{1\_of\_9}}
+  & IFTA ($s=1.0$, 30 iters)           & 1.681 & 0.2117 & $1.87\times 10^{-6}$ & --- \\
+  & IFTA ($s=1.3$, 30 iters)           & 1.676 & 0.3575 & $2.48\times 10^{-6}$ & --- \\
+  & Baseline Grad ($N=500$, $s=1.3$)   & \textbf{0.523} & 0.3578 & $1.12\times 10^{-6}$ & --- \\
+  & Site-MSE Prototype ($N=5000$)      & 12.707 & 0.3431 & $6.44\times 10^{-7}$ & --- \\
+  & Unified \texttt{IonSite LSE} ($N=500$) & 0.619 & 0.3576 & $\mathbf{3.43\times 10^{-7}}$ & --- \\
+  & Unified \texttt{IonSite q=4 + Rank1} & 0.627 & \textbf{0.3579} & $1.34\times 10^{-6}$ & --- (10 flips) \\
+\midrule
+\multirow{5}{*}{\texttt{2\_of\_9}}
+  & IFTA ($s=1.3$, 30 iters)           & 1.676 & \textbf{0.2156} & $3.61\times 10^{-6}$ & \textbf{0.000} \\
+  & Baseline Grad ($N=500$, $s=1.3$)   & \textbf{0.527} & 0.2155 & $4.04\times 10^{-6}$ & \textbf{0.000} \\
+  & Site-MSE Prototype ($N=5000$)      & 12.724 & 0.2085 & $5.29\times 10^{-6}$ & \textbf{0.000} \\
+  & Unified \texttt{IonSite q=4} ($N=500$) & 0.633 & 0.2155 & $2.67\times 10^{-6}$ & 0.002 \\
+  & Unified \texttt{IonSite q=4 + Rank1} & 0.641 & 0.2155 & $\mathbf{1.97\times 10^{-6}}$ & 0.002 (7 flips) \\
+\midrule
+\multirow{7}{*}{\texttt{3\_of\_9}}
+  & IFTA ($s=1.3$, 30 iters)           & 1.678 & 0.1438 & $8.38\times 10^{-6}$ & 0.005 \\
+  & Baseline Grad ($N=500$, $s=1.3$)   & \textbf{0.522} & 0.1436 & $9.92\times 10^{-6}$ & 0.003 \\
+  & Site-MSE Prototype ($N=500$)       & 1.289 & 0.1384 & $1.25\times 10^{-5}$ & 0.001 \\
+  & Site-MSE Prototype ($N=5000$)      & 12.680 & 0.1402 & $1.45\times 10^{-5}$ & \textbf{0.000} \\
+  & Unified \texttt{IonSite q=4} ($N=500$) & 0.635 & 0.1437 & $7.45\times 10^{-6}$ & 0.002 \\
+  & Unified \texttt{FreePhase} ($s=1.3$) & 0.785 & \textbf{0.1790} & $6.39\times 10^{-6}$ & 0.003 \\
+  & Unified \texttt{FreePhase + Rank1}   & 0.771 & \textbf{0.1790} & $\mathbf{5.24\times 10^{-6}}$ & 0.003 (6 flips) \\
+\midrule
+\multirow{9}{*}{\texttt{5\_of\_9}}
+  & IFTA ($s=1.0$, 30 iters)           & 1.680 & 0.0509 & $4.09\times 10^{-5}$ & 0.004 \\
+  & IFTA ($s=1.3$, 30 iters)           & 1.680 & 0.0861 & $2.36\times 10^{-5}$ & 0.012 \\
+  & Baseline Grad ($N=500$, $s=1.3$)   & \textbf{0.527} & 0.0862 & $1.34\times 10^{-5}$ & 0.004 \\
+  & Site-MSE Prototype ($N=500$)       & 1.291 & 0.0829 & $9.30\times 10^{-6}$ & 0.001 \\
+  & Site-MSE Prototype ($N=5000$)      & 12.703 & 0.0861 & $1.58\times 10^{-5}$ & \textbf{0.000} \\
+  & Unified \texttt{IonSite q=4} ($N=500$) & 0.633 & 0.0862 & $7.84\times 10^{-6}$ & 0.001 \\
+  & Unified \texttt{FreePhase} ($s=1.3$) & 0.792 & 0.2549 & $3.07\times 10^{-6}$ & 0.001 \\
+  & Unified \texttt{FP+Rank1} ($N=300$)  & 0.560 & \textbf{0.2551} & $3.47\times 10^{-6}$ & 0.001 \\
+  & Unified \texttt{FP+Rank1} ($N=500$)  & 0.802 & 0.2549 & $\mathbf{2.61\times 10^{-6}}$ & 0.001 (3 flips) \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}
+\begin{groupplot}[
+    group style={group size=2 by 1, horizontal sep=2.2cm},
+    width=0.40\textwidth, height=5.0cm,
+    symbolic x coords={IFTA s1.3, BaseGrad, SiteMSE, Uni-Fixed, Uni-FP+R1},
+    xtick=data,
+    enlarge x limits=0.18,
+    xticklabel style={rotate=24, anchor=east, font=\scriptsize},
+    title style={font=\small, yshift=2pt},
+    label style={font=\small},
+    tick label style={font=\scriptsize},
+    grid=major, grid style={gray!15}
+]
+\nextgroupplot[
+    ybar, /pgf/bar width=11pt,
+    ylabel={Useful spot power $\etaspots$ (\%)},
+    ymin=0, ymax=0.30,
+    title={(a) Delivered Power (higher better)}
+]
+\addplot[fill=cUnified!80, draw=cUnified] coordinates {
+    (IFTA s1.3, 0.0861)
+    (BaseGrad, 0.0862)
+    (SiteMSE, 0.0861)
+    (Uni-Fixed, 0.0862)
+    (Uni-FP+R1, 0.2549)
+};
+
+\nextgroupplot[
+    ybar, /pgf/bar width=11pt,
+    log origin=infty,
+    ylabel={Worst-case crosstalk $\Cmax$},
+    ymode=log,
+    ymin=1e-6, ymax=4e-5,
+    title={(b) Worst Crosstalk (lower better)}
+]
+\addplot[fill=cWarn!80, draw=cWarn] coordinates {
+    (IFTA s1.3, 2.36e-5)
+    (BaseGrad, 1.34e-5)
+    (SiteMSE, 1.58e-5)
+    (Uni-Fixed, 7.84e-6)
+    (Uni-FP+R1, 2.61e-6)
+};
+\end{groupplot}
+\end{tikzpicture}
+\caption{Visualizing the simultaneous Pareto leap on real \texttt{5\_of\_9} Bloodstone holograms: combining spatial error shaping, phase optimization, and rank-1 discrete cleanup nearly triples delivered ion power ($0.086\% \to 0.255\%$) while suppressing crosstalk by $9.0\times$ relative to matched-scale IFTA---and cutting runtime below half of IFTA.}
+\label{fig:benchmark-bars}
+\end{figure}
+
+\subsection{Statistical Repeatability (5-Seed IQR) and Optical Drift Robustness}
+
+Reporting only "best-of-$K$" timings or single lucky random seeds obscures initialization risk. Table~\ref{tab:seed-iqr} presents 5-seed median and interquartile range (IQR) statistics across three challenging regimes:
+\begin{itemize}[leftmargin=1.5em]
+\item \textbf{Tight efficiency convergence:} Across all random phase initializations $\theta_0$, spot power $\etaspots$ fluctuates by less than $0.3\%$ relative ($0.3433\%\, [0.3433\text{--}0.3435]$ on \texttt{5\_of\_9}, $0.3376\%\, [0.3376\text{--}0.3383]$ on \texttt{10\_of\_20}), proving that the annealed optimization basin is remarkably consistent.
+\item \textbf{Predictable crosstalk band:} Worst-case crosstalk stays tightly clustered below $4.1\times 10^{-6}$ even on dense $10$-of-$20$ chains ($\Cmax = 4.02\times 10^{-6}\, [3.92\text{--}4.06]\times 10^{-6}$), confirming that low crosstalk does not depend on cherry-picking seeds.
+\end{itemize}
+
+\begin{table}[H]
+\centering
+\caption{Multi-seed statistical repeatability (5 independent random seeds: median [Q1--Q3]).}
+\label{tab:seed-iqr}
+\small
+\begin{tabular}{@{}lccc@{}}
+\toprule
+Configuration & $\etaspots$ (\%) Median [IQR] & $\Cmax$ Median [IQR] & Runtime (s) \\
+\midrule
+\texttt{5\_of\_9} (Fixed, $s=1.3$) & $0.0869\, [0.0869\text{--}0.0870]$ & $8.45\times 10^{-6}\, [6.79\text{--}10.3]\,{\times}10^{-6}$ & $0.63\, [0.63\text{--}0.63]$ \\
+\texttt{5\_of\_9} (Free-Phase, $s=1.5$) & $0.3433\, [0.3433\text{--}0.3435]$ & $1.41\times 10^{-6}\, [1.35\text{--}1.76]\,{\times}10^{-6}$ & $0.79\, [0.78\text{--}0.80]$ \\
+\texttt{10\_of\_20} (Free-Phase, $s=1.5$)& $0.3376\, [0.3376\text{--}0.3383]$ & $4.02\times 10^{-6}\, [3.92\text{--}4.06]\,{\times}10^{-6}$ & $0.79\, [0.78\text{--}0.80]$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{Aberration Drift Stability vs.\ Multi-Scenario Robust Optimization:}
+Because optical benches experience thermal and mechanical wavefront drift after calibration, we evaluate nominal fixed-wavefront holograms against random low-order Zernike phase perturbations ($Z_4\text{--}Z_8$, RMS $0.05\lambda$ and $0.10\lambda$ across $20$ realizations), alongside an $R=5$ ensemble robust formulation optimizing worst/average perturbed scenarios. Table~\ref{tab:zernike-robust} reveals a striking physical insight:
+\begin{itemize}[leftmargin=1.5em]
+\item Even \emph{without} ensemble training, nominal \texttt{IonSite} holograms remain remarkably resilient under moderate drift ($0.05\lambda\text{--}0.10\lambda$ RMS): \texttt{3\_of\_9} nominal $\Cmax$ shifts only from $7.16\times 10^{-6}$ (static) to $7.31\times 10^{-6}$ median / $7.81\times 10^{-6}$ (95th percentile at $0.10\lambda$), and \texttt{5\_of\_9} stays at $8.61\times 10^{-6}$ (95th percentile)!
+\item Adding an explicit $R=5$ Zernike ensemble (\emph{Robust}) lowers the 95th-percentile drift crosstalk in $3$ of $4$ cases (down to $4.24\times 10^{-6}$ on \texttt{3\_of\_9} at $0.05\lambda$, and $4.91\times 10^{-6}$ on \texttt{5\_of\_9} at $0.10\lambda$), at the cost of $3.5\times$ longer runtime ($2.2\text{ s}$) and one outlier regression on \texttt{5\_of\_9} ($0.05\lambda$). Therefore, nominal synthesis is preferred for rapid $<1\text{ s}$ hologram updates, reserving ensemble training for high-power thermal environments when $0.10\lambda$ astigmatism/coma drift dominates.
+\end{itemize}
+
+\begin{table}[H]
+\centering
+\caption{Sensitivity to uncalibrated low-order Zernike wavefront drift ($Z_4\text{--}Z_8$, 20 Monte Carlo realizations): static nominal vs.\ $R=5$ scenario-robust training.}
+\label{tab:zernike-robust}
+\small
+\begin{tabular}{@{}lcccc@{}}
+\toprule
+Case & Drift RMS & Static $\Cmax$ & Nominal (Med / P95) & Robust $R{=}5$ (Med / P95) \\
+\midrule
+\texttt{3\_of\_9} & $0.05\lambda$ & $7.16\times 10^{-6}$ & $7.12\times 10^{-6}$ / $7.45\times 10^{-6}$ & $\mathbf{3.82\times 10^{-6}}$ / $\mathbf{4.24\times 10^{-6}}$ \\
+\texttt{3\_of\_9} & $0.10\lambda$ & $7.16\times 10^{-6}$ & $\mathbf{7.31\times 10^{-6}}$ / $7.81\times 10^{-6}$ & $6.23\times 10^{-6}$ / $\mathbf{7.21\times 10^{-6}}$ \\
+\texttt{5\_of\_9} & $0.05\lambda$ & $7.74\times 10^{-6}$ & $\mathbf{7.98\times 10^{-6}}$ / $\mathbf{8.32\times 10^{-6}}$ & $1.04\times 10^{-5}$ / $1.12\times 10^{-5}$ \\
+\texttt{5\_of\_9} & $0.10\lambda$ & $7.74\times 10^{-6}$ & $8.07\times 10^{-6}$ / $8.61\times 10^{-6}$ & $\mathbf{4.16\times 10^{-6}}$ / $\mathbf{4.91\times 10^{-6}}$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Optical Metrology, Camera-in-the-Loop Limits, and Ion Validation}
+
+Looking forward to closed-loop deployment in the optical bench and vacuum chamber, three physical metrology principles govern experimental verification \cite{peng2020,pei2024,velezzea2025,shi2025}:
+\begin{enumerate}[leftmargin=1.5em]
+\item \textbf{Multi-exposure HDR metrology:} A standard 12-bit camera has only $\sim 4\times 10^3$ dynamic range ($3.6$ orders of magnitude), completely blinding measurements of $10^{-6}$ crosstalk ($6$ orders below peak!). Separating crosstalk from detector read noise requires calibrated multi-exposure HDR stacking (short unsaturated frames for peak $\Omega_S$, long bracketed frames with the bright spot saturating or blocked by a focal mask for $\Omega_{\bar{S}}$) plus strict dark-frame and stray-scatter subtraction.
+\item \textbf{Camera-in-the-loop (CITL) intensity vs.\ complex field:} As emphasized in \cite{peng2020}, an intensity camera records $|g|^2$ rather than complex phase $\arg(g)$ at the intermediate focal plane IP1, which differs optically from the final vacuum ion plane IP3 via the double-pass relay optics! Therefore, rather than trying to plug raw camera intensities blindly into complex field residuals $g - sP$, CITL should either (i) update a small residual aberration polynomial $\delta\phi(\mathbf{u})$ on the calibrated wavefront map $A(\mathbf{u}) e^{i \delta\phi}$, or (ii) fine-tune an intensity-only dark-site penalty directly at camera positions mapped cleanly onto $\Omega_{\bar S}$.
+\item \textbf{Ultimate ion-based ground truth:} Optical cameras never measure polarization scattering inside the vacuum viewport or the true finite extent of an ion's ground-state wavepacket. Following \cite{shih2021,mahato2025}, definitive validation measures single-qubit AC-Stark frequency shifts (or coherent Rabi flopping $\pi$-times) directly on target ions $i \in S$ and dark neighbor ions $j \in \bar S$, separating algorithmic diffraction limits from finite DMD off-state leakage, lens scatter, and alignment error.
+\end{enumerate}
+
+\paragraph{Concluding Scientific Perspective:}
+By uniting double-pass optical aberration maps, scale-invariant projection fidelity, exact Wirtinger adjoint propagation inside row-pruned CUDA operators, site-selective noise shaping, multi-ion phase pre-optimization, and rank-1 discrete mirror refinement, binary DMD holography ceases to be a black-box heuristic. It becomes a quantitative, sub-second, physically informed multi-objective framework capable of driving 10- to 20-ion chains with $>3\text{--}13\times$ higher optical power efficiency and verified $\sim 10^{-6}$ crosstalk---providing a clear, reproducible foundation for scalable trapped-ion quantum control.
+
+%=====================================================================================================
+\appendix
+\section{Notation and Bloodstone Optical System Constants}
+\label{app:notation}
+%=====================================================================================================
+
+\begin{table}[H]
+\centering
+\caption{Summary of mathematical symbols, dimensions, and fixed Bloodstone physical constants used throughout the monograph.}
+\label{tab:app-notation}
+\small
+\begin{tabular}{@{}llp{7.2cm}@{}}
+\toprule
+Symbol & Value / Space & Physical Meaning \\
+\midrule
+$N_x \times N_y$ & $1600 \times 2560$ & Active Texas Instruments DLP9000 micromirror grid \\
+$M_x \times M_y$ & $4096 \times 4096$ & Zero-padded computational Fourier plane dimensions \\
+$\Delta$ & $7.56\,\mu\text{m}$ & Square micromirror pitch on DMD \\
+$h, h_{\mathrm{bin}}$ & $[0,1]^{N_x \times N_y},\, \{0,1\}^{N_x \times N_y}$ & Relaxed continuous and thresholded binary DMD hologram \\
+$\theta \in \mathbb{R}^{N_x \times N_y}$ & Unconstrained real & Latent mirror logits with $h = \sig(\theta / T)$ \\
+$A = |A| e^{i(\phi_{\mathrm{ab}} + \phi_{\mathrm{car}})}$ & $\mathbb{C}^{N_x \times N_y}$ & Measured beam amplitude, aberration phase, and carrier phase \\
+$\Lambda = \lambda f_{\mathrm{eff}}$ & $9.225 \times 10^{-8}\,\text{m}^2$ & Focal Fourier scaling parameter (Pass 1) \\
+$\delta x_{\mathrm{IP1}}$ & $\Lambda / (M_y \Delta) = 2.979\,\mu\text{m}$ & Fourier pixel resolution at IP1 \\
+$M_{\mathrm{relay}}$ & $1 / 16.854$ & IP1-to-IP3 demagnification ($16.854\,\mu\text{m}$ IP1 $\leftrightarrow 1.0\,\mu\text{m}$ IP3) \\
+$W \subset \mathbb{Z}_{M_x} \times \mathbb{Z}_{M_y}$ & $W_x \times W_y$ ($65 \times 420$ std.) & Pass-1 signal window centered on $+1$ carrier order \\
+$\M, \M^H$ & Linear / Hermitian adjoint & Restricted window propagator and its exact adjoint \\
+$P \in \mathbb{C}^{W_x \times W_y}$ & Complex Gaussian array & Unnormalized unit-peak target field inside $W$ \\
+$s > 0$ & Default $1.3\text{--}1.5$ & Binary diffraction headroom scale multiplier ($sP$) \\
+$\etaspots, \Cmax, U$ & Physical ion metrics & Target spot power fraction, worst dark-ion intensity ratio, non-uniformity \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+%=====================================================================================================
+\section{Exact Wirtinger Derivatives of $L_1$ and $L_{\mathrm{uni}}$}
+\label{app:proofs}
+%=====================================================================================================
+
+\subsection{Explicit Quotient Derivation for $L_1(g)$}
+
+Recall from Eq.~\eqref{eq:L1} that $Z_1 = \langle sP, sP \rangle_W + \varepsilon$ and $c(g) = Z_1^{-1} \langle sP, g \rangle_W$. Writing $L_1(g) = Z_1^{-1} \sum_w |g_w - c(g)(sP)_w|^2$ in terms of independent formal variables $g_w$ and $\overline{g_w}$:
+\[
+\frac{\partial c}{\partial \overline{g_w}} = 0,
+\qquad
+\frac{\partial \overline{c}}{\partial \overline{g_w}} = \frac{(sP)_w}{Z_1}.
+\]
+Expanding $|r_{1,w}|^2 = (g_w - c sP_w)(\overline{g_w} - \overline{c}\,\overline{sP_w})$ and applying the product rule for $\partial / \partial \overline{g_w}$ yields:
+\begin{align*}
+\frac{\partial L_1}{\partial \overline{g_w}}
+&= \frac{1}{Z_1} \left[ r_{1,w} - \sum_{v \in W} r_{1,v}\, \overline{(sP)_v}\, \frac{\partial \overline{c}}{\partial \overline{g_w}} \right]
+= \frac{1}{Z_1} \left[ r_{1,w} - \frac{\langle sP, r_1 \rangle_W}{Z_1}\, (sP)_w \right].
+\end{align*}
+Since $\delta L = 2 \RE\,\langle \nabla_{\overline{g}} L, \delta g \rangle_W = \RE\,\langle E, \delta g \rangle_W$, setting $E_1 = 2 \nabla_{\overline{g}} L_1$ reproduces Eq.~\eqref{eq:E1} identically---including the residual $O(\varepsilon / Z_1)$ bracket term, ensuring exact agreement with centered finite differences to $O(10^{-7})$ in float32 and machine precision in float64.
+
+\subsection{Analytical Derivative of Target-Normalized Spot Uniformity $L_{\mathrm{uni}}(g)$}
+
+For each addressed spot $i \in S$, let $m_i(g) = \sum_{w \in W_i} |g_w|^2$ (or projection power on spot patch $W_i$), normalized ratio $u_i = m_i / m_i^{\mathrm{tar}}$, and mean $\bar{u} = M^{-1} \sum_{i \in S} u_i$. Defining $L_{\mathrm{uni}} = M^{-1} \sum_{i \in S} (u_i / \bar{u} - 1)^2$ and differentiating with respect to $m_k$ via the quotient rule on $r_i \equiv u_i / \bar{u}$ gives:
+\[
+\frac{\partial L_{\mathrm{uni}}}{\partial u_k}
+= \frac{2}{M \bar{u}} \left[ \left(\frac{u_k}{\bar{u}} - 1\right) - \frac{1}{M} \sum_{i \in S} \frac{u_i}{\bar{u}}\left(\frac{u_i}{\bar{u}} - 1\right) \right].
+\]
+Notice that $\sum_{k \in S} u_k \frac{\partial L_{\mathrm{uni}}}{\partial u_k} \equiv 0$ by Euler's homogeneous-function theorem (since $L_{\mathrm{uni}}(\lambda u) = L_{\mathrm{uni}}(u)$ for all $\lambda > 0$)! Because $\delta m_k = 2 \RE \sum_{w \in W_k} \overline{g_w}\, \delta g_w$, setting
+\[
+E_{\mathrm{uni}, w} = \frac{2}{m_k^{\mathrm{tar}}} \frac{\partial L_{\mathrm{uni}}}{\partial u_k}\, g_w, \qquad w \in W_k,
+\]
+yields the exact scale-invariant Wirtinger residual vectorized across all $M$ spot regions.
+
+%=====================================================================================================
+\section{Complete Unified Multi-Objective Solver Algorithm}
+\label{app:algorithm}
+%=====================================================================================================
+
+\begin{algorithm}[H]
+\caption{Unified Physically Informed Binary DMD Holography Pipeline}
+\label{alg:unified}
+\begin{algorithmic}[1]
+\Require Measured illumination $|A|$, aberration phase $\phi_{\mathrm{ab}}$, carrier wave $\phi_{\mathrm{car}}$, target spots $\{(\mathbf{r}_i, I_i^{\mathrm{tar}})\}_{i \in S}$, dark sites $\{\mathbf{r}_j\}_{j \in \bar{S}}$, scale $s$, steps $N_{\mathrm{iter}}$, candidate flips $K_{\mathrm{cand}}$
+\State Construct total pupil complex input $A \leftarrow |A| \exp(i(\phi_{\mathrm{ab}} + \phi_{\mathrm{car}}))$
+\If{phases free \textbf{and} $|S| \ge 2$}
+    \State Optimize $\bm{\phi}^\star \leftarrow \arg\min_{\bm{\phi}} \mathcal{J}_{p=12}(\bm{\phi})$ via pupil $p$-norm (Eq.~\eqref{eq:pupil-crest})
+\Else
+    \State Set $\bm{\phi}^\star \leftarrow \mathbf{0}$
+\EndIf
+\State Build target window field $P \in \mathbb{C}^{W_x \times W_y}$ using phases $\bm{\phi}^\star$; partition $W = \Omega_S \cup \Omega_{\bar S} \cup \Omega_{\mathrm{bg}}$
+\State Initialize operator $\M$ (auto-select pruned GEMM+1DFFT if $W_x \le 140$, else full 2D FFT)
+\State Initialize $\theta^{(0)} \sim \mathcal{U}[-1, 1]^{N_x \times N_y}$ (or $\pm 0.5$ Lee warm start), Adam states $m=0, v=0$
+\For{$t = 0, 1, \dots, N_{\mathrm{iter}} - 1$}
+    \State $T_t \leftarrow T_0 (T_1 / T_0)^{t / \max(N_{\mathrm{iter}} - 1, 1)}$, \quad $\eta_t \leftarrow \text{cosine\_lr}(t)$
+    \State Forward propagation: $g \leftarrow \M(A \odot \sig(\operatorname{clip}(\theta^{(t)} / T_t, -80, 80)))$
+    \State Compute unified window error $E \leftarrow E_1 + \alpha_{\mathrm{bg}} E_2^{(\mathrm{bg})} + \alpha_{\mathrm{dark}} E_{\mathrm{dark}} + \alpha_{\mathrm{uni}} E_{\mathrm{uni}}$
+    \State Adjoint pass \& fused Adam step: $b \leftarrow \M^H E$; update $(\theta, m, v)$ via Eq.~\eqref{eq:dL-dh}--\eqref{eq:adam}
+\EndFor
+\State Strict binary projection: $h_{\mathrm{bin}} \leftarrow \mathbb{I}[\theta^{(N_{\mathrm{iter}})} > 0]$
+\If{$K_{\mathrm{cand}} > 0$}
+    \State Compute discrete field $g \leftarrow \M(A \odot h_{\mathrm{bin}})$ and single gradient $G \leftarrow \RE[\overline{A} \odot \M^H E(g)]$
+    \State Rank top-$K_{\mathrm{cand}}$ mirrors minimizing linearized flip drop $(1 - 2h_{\mathrm{bin}, j}) G_j$
+    \State Evaluate exact rank-1 DFT deltas $\Delta g^{(j)}$ (Eq.~\eqref{eq:rank1-delta}); accept flips monotonically when $L_{\mathrm{new}} < L_{\mathrm{cur}}$
+\EndIf
+\State \Return Binary DMD pattern $h_{\mathrm{bin}} \in \{0,1\}^{N_x \times N_y}$ and post-binarization metrics $(\etaspots, \Cmax, U)$
+\end{algorithmic}
+\end{algorithm}
+
+%=====================================================================================================
+\begin{thebibliography}{99}
+
+\bibitem{shih2021}
+C.-Y.~Shih, S.~Motlakunta, N.~Kotibhaskar, M.~Sajjan, R.~Hablutzel, and R.~Islam,
+``Reprogrammable and high-precision holographic optical addressing of trapped ions for scalable quantum control,''
+\emph{npj Quantum Information}, vol.~7, art.~57, 2021.
+
+\bibitem{motlakunta2024}
+S.~Motlakunta, N.~Kotibhaskar, C.-Y.~Shih, A.~Vogliano, D.~McLaren, L.~Hahn, J.~Zhu, R.~Hablutzel, and R.~Islam,
+``Preserving a qubit during optical addressing of neighboring ions,''
+\emph{Nature Communications}, vol.~15, art.~6575, 2024.
+
+\bibitem{mahato2025}
+K.~P.~Mahato and R.~Islam,
+``Achieving $10^{-5}$ level relative intensity crosstalk in optical holographic qubit addressing via a double-pass digital micromirror device,''
+\emph{Optics Express}, 2025.
+
+\bibitem{goodman}
+J.~W.~Goodman,
+\emph{Introduction to Fourier Optics}, 4th~ed., W.~H.~Freeman, 2017.
+
+\bibitem{lee1978}
+W.-H.~Lee,
+``Computer-generated holograms: Techniques and applications,''
+in \emph{Progress in Optics}, E.~Wolf, Ed., Elsevier, vol.~16, pp.~119--232, 1978.
+
+\bibitem{zupancic2016}
+P.~Zupancic, P.~M.~Preiss, R.~Ma, A.~Lukin, M.~E.~Tai, M.~Rispoli, R.~Islam, and M.~Greiner,
+``Ultra-precise holographic beam shaping for microscopic quantum control,''
+\emph{Optics Express}, vol.~24, no.~13, pp.~13881--13893, 2016.
+
+\bibitem{gs1972}
+R.~W.~Gerchberg and W.~O.~Saxton,
+``A practical algorithm for the determination of phase from image and diffraction plane pictures,''
+\emph{Optik}, vol.~35, no.~2, pp.~237--246, 1972.
+
+\bibitem{wyrowski1989}
+F.~Wyrowski and O.~Bryngdahl,
+``Iterative Fourier-transform algorithm applied to computer holography,''
+\emph{Journal of the Optical Society of America A}, vol.~5, no.~7, pp.~1058--1065, 1988.
+
+\bibitem{seldowitz1987}
+M.~A.~Seldowitz, J.~P.~Allebach, and D.~W.~Sweeney,
+``Synthesis of digital holograms by direct binary search,''
+\emph{Applied Optics}, vol.~26, no.~14, pp.~2788--2798, 1987.
+
+\bibitem{hu2020}
+Y.~Hu, Z.~Wang, X.~Wang, S.~Ji, C.~Zhang, J.~Li, W.~Zhu, D.~Wu, and J.~Chu,
+``Efficient full-path optical calculation of scalar and vector diffraction using the Bluestein method,''
+\emph{Light: Science \& Applications}, vol.~9, art.~119, 2020.
+
+\bibitem{peng2020}
+Y.~Peng, S.~Choi, N.~Padmanaban, and G.~Wetzstein,
+``Neural holography with camera-in-the-loop training,''
+\emph{ACM Transactions on Graphics}, vol.~39, no.~6, art.~185, 2020.
+
+\bibitem{pei2024}
+W.~Pei \emph{et al.},
+``High space-bandwidth product DMD holographic display using gradient descent optimization,''
+\emph{Optics Express}, 2024.
+
+\bibitem{velezzea2025}
+A.~Velez-Zea \emph{et al.},
+``High-quality binary amplitude hologram generation for digital micromirror device based holographic display,''
+\emph{Journal of Optics / Applied Optics}, 2025.
+
+\bibitem{shi2025}
+Y.~Shi \emph{et al.},
+``Optimized binary computer holography via convolutional neural network-based differentiable binarization,''
+\emph{Optics Letters / Photonics Research}, 2025.
+
+\bibitem{adam}
+D.~P.~Kingma and J.~Ba,
+``Adam: A method for stochastic optimization,''
+in \emph{Proc.\ International Conference on Learning Representations (ICLR)}, 2015.
+
+\end{thebibliography}
+
+\end{document}
