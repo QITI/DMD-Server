@@ -539,6 +539,30 @@ and `s` can now also be passed for IFTA. The full
 study (method, metrics, all tables, gradient method, future plans) is in
 [`docs/hologram_computation.md`](docs/hologram_computation.md).
 
+### Unified ion-addressing solvers: `v2_fast` and `v2_deep`
+
+The server also accepts `method="v2_fast"` and `method="v2_deep"`, the unified solvers of pySLM2 (spot-phase
+optimization, an ion-site loss that keeps the non-addressed ions dark, fp16 GPU annealing and mirror-flip
+refinement). They give the lowest crosstalk of all methods: on the measured Bloodstone wavefront (9-ion chain),
+the median worst-case crosstalk C_max on `3_of_9` / `5_of_9` is 8.4e-7 / 1.0e-6 for `v2_fast` (1.45 s) and
+4.2e-7 / 4.0e-7 for `v2_deep` (2.5 s), against 8.4e-6 / 2.4e-5 for IFTA N = 2000. Use `v2_deep` for holograms
+prepared before a run and `v2_fast` when frames are recomputed during a run. Details, all methods and the
+reasoning are in [`docs/unified_dmd_holography_monograph.pdf`](docs/unified_dmd_holography_monograph.pdf)
+(Section 16) and in the docstring of `pySLM2.DMD.calculate_dmd_state`.
+
+These methods also need the positions of the ions that must stay dark, so give every ion site of the chain once:
+
+```python
+dmd.set_ion_sites([((i - 4) * 67.4e-6, 0.0) for i in range(9)])    # all sites, same coordinates as positions
+frame = dmd.compute_hologram([(-67.4e-6, 0.0), (0.0, 0.0)], beam_waist=16.85e-6, method="v2_deep")
+dmd.prepare_flut_sequence(frames, order, beam_waist=16.85e-6, method="v2_fast")
+```
+
+Every position must be one of the sites (within 0.1 beam waist), and at least one site must stay dark. Leave
+`N` and `s` at None to use the tested defaults. Changing the sites drops the cached v2 frames. They need a CUDA GPU.
+On the server, which treats all 2560 columns as illuminated, a `v2_fast` hologram takes about 1.8 s and a
+`v2_deep` hologram about 3.1 s; the first call after start adds about 1 s of one-time GPU setup.
+
 ---
 
 ## Crosstalk Suppression Modes
@@ -844,6 +868,7 @@ device_db["dmd"] = {
 | `prepare_flut_sequence(positions_list, playback_order, beam_waist, method)` | Compute + upload + FLUT in one call |
 | `prepare_ion_sequence(positions_list, beam_waist, method)` | Compute + upload (linear sequence) |
 | `compute_hologram(positions, beam_waist, method, N, r, double_pass, packed=True)` | Compute single hologram; returns a packed frame `{"shape", "bits"}` (8 mirrors/byte), `packed=False` for a nested list |
+| `set_ion_sites(sites)` / `get_ion_sites()` | All ion sites of the chain (needed by `method="v2_fast"` / `"v2_deep"`); `None` clears |
 
 ### Frame & Sequence Control
 

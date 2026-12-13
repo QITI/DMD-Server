@@ -332,6 +332,13 @@ class HologramCache:
     def clear(self):
         self._store.clear()
 
+    def drop_methods(self, methods):
+        """Remove the entries computed with any of `methods`; returns how many were removed."""
+        keys = [k for k in self._store if k[2] in methods]
+        for k in keys:
+            del self._store[k]
+        return len(keys)
+
     @property
     def entries(self):
         return len(self._store)
@@ -443,6 +450,9 @@ class DMDServer:
         # Double-pass pupil config
         self._pupil_config = None
 
+        # All ion sites of the chain (addressed or not), needed by "v2_fast" / "v2_deep"
+        self._ion_sites = None
+
         # Cache
         self._cache = HologramCache()
 
@@ -543,6 +553,7 @@ class DMDServer:
             "secondary_grating_enabled": self._secondary_grating_config is not None,
             "double_pass_pupil_enabled": self._pupil_config is not None,
             "cache_entries": self._cache.entries,
+            "n_ion_sites": None if self._ion_sites is None else len(self._ion_sites),
             "synch_config": self._synch_config,
         }
         if self._alp is not None:
@@ -733,11 +744,17 @@ class DMDServer:
         ----------
         positions : list of (x, y) tuples in meters
         beam_waist : float, beam waist in meters
-        method : "ifta", "gradient" or "random"
-        N : int, iterations ("ifta", default 2000) or steps ("gradient", default 500)
+        method : "ifta", "gradient", "random", "v2_fast" or "v2_deep"
+            "v2_fast" / "v2_deep" are the unified ion-addressing solvers of pySLM2 (lowest crosstalk;
+            ~1.5 s / ~2.5 s per hologram on the GPU). They need every ion site of the chain, set once
+            with set_ion_sites(); positions must be a subset of those sites. Use "v2_deep" for
+            holograms prepared before a run and "v2_fast" when frames are recomputed during a run.
+        N : int, iterations ("ifta", default 2000) or steps ("gradient", default 500); for
+            "v2_fast" / "v2_deep" the annealing steps (default 2000 / 3500; normally leave None)
         r : int, random method steepness
         double_pass : bool, use DLP9000_FP variant
-        s : float, target field scale for "ifta" (default 1.0) and "gradient" (default 1.3)
+        s : float, target field scale for "ifta" (default 1.0) and "gradient" (default 1.3);
+            for "v2_fast" / "v2_deep" leave None (1.3)
         packed : bool
             True (default): return the frame packed 8 mirrors per byte,
             {"shape": [1600, 2560], "bits": uint8 array} (see pack_frame).
@@ -790,9 +807,26 @@ class DMDServer:
             negative_order=True
         )
 
-        # Build output profile (sum of Gaussians at each position)
         if len(positions) == 0:
             raise ValueError("positions list cannot be empty")
+
+        if method in self.ION_METHODS:
+            sites, addressed = self._addressed_sites(positions, beam_waist)
+            extra = {}
+            if N is not None:
+                extra["N"] = int(N)
+            if s is not None:
+                extra["s"] = float(s)
+            dmd.calculate_dmd_state(input_profile, None, method=method, positions=sites,
+                                    addressed=addressed, beam_waist=beam_waist, **extra)
+            info = dmd.last_solve_info
+            logger.info("%s hologram: %d of %d sites, %.2f s (phase %.2f, main %.2f, refine %.2f), %d flips",
+                        method, len(addressed), len(sites), info["times"]["total"], info["times"]["phase"],
+                        info["times"]["main"], info["times"]["refine"], info["flips"])
+            return self._finish_state(dmd.dmd_state.copy(), aberration, positions, beam_waist, method,
+                                      params, double_pass)
+
+        # Build output profile (sum of Gaussians at each position)
 
         output_profile = HermiteGaussian(
             -positions[0][0], -positions[0][1], 1, beam_waist, n=0, m=0
@@ -818,8 +852,11 @@ class DMDServer:
                 method='random', r=r
             )
 
-        state = dmd.dmd_state.copy()
+        return self._finish_state(dmd.dmd_state.copy(), aberration, positions, beam_waist, method, params,
+                                  double_pass)
 
+    def _finish_state(self, state, aberration, positions, beam_waist, method, params, double_pass):
+        """Secondary grating, double-pass pupil and caching, common to all methods."""
         # Apply secondary grating if configured
         if self._secondary_grating_config is not None:
             sg_state = self._generate_secondary_grating(aberration)
@@ -833,7 +870,58 @@ class DMDServer:
         self._cache.put(positions, beam_waist, method, self._aberration_hash, state, params)
         return state
 
-    METHODS = ("ifta", "gradient", "random")
+    # ==========================================
+    # Ion sites (for "v2_fast" / "v2_deep")
+    # ==========================================
+
+    def set_ion_sites(self, sites):
+        """
+        Set every ion site of the chain, addressed or not, as a list of (x, y) in meters.
+
+        Same coordinates as the positions given to compute_hologram (before the 45 degree
+        rotation). "v2_fast" and "v2_deep" keep these sites dark except the addressed ones,
+        so all sites must be listed. Pass None to clear.
+        """
+        if sites is None:
+            self._cache.drop_methods(self.ION_METHODS)
+            self._ion_sites = None
+            return True
+        sites = [(float(x), float(y)) for x, y in sites]
+        if len(sites) < 2:
+            raise ValueError("set_ion_sites needs at least two sites (one addressed, one dark)")
+        if sites != self._ion_sites:
+            n = self._cache.drop_methods(self.ION_METHODS)   # v2 frames depend on the dark sites
+            if n:
+                logger.info("Dropped %d cached v2 frames computed for the previous ion sites", n)
+        self._ion_sites = sites
+        logger.info("Ion sites set: %d sites %s", len(sites), _fmt_positions_um(sites))
+        return True
+
+    def get_ion_sites(self):
+        """Return the ion sites set with set_ion_sites (list of [x, y] in meters) or None."""
+        return None if self._ion_sites is None else [list(p) for p in self._ion_sites]
+
+    def _addressed_sites(self, positions, beam_waist):
+        """Map positions onto the stored ion sites. Returns (sites, sorted addressed indices)."""
+        if self._ion_sites is None:
+            raise RuntimeError("v2_fast / v2_deep need the ion sites: call set_ion_sites() first")
+        sites = np.asarray(self._ion_sites, dtype=float)
+        tol = 0.1 * float(beam_waist)
+        addressed = []
+        for p in positions:
+            d = np.hypot(sites[:, 0] - float(p[0]), sites[:, 1] - float(p[1]))
+            i = int(np.argmin(d))
+            if d[i] > tol:
+                raise ValueError(f"position {tuple(p)} is not one of the ion sites set with set_ion_sites()")
+            addressed.append(i)
+        if len(set(addressed)) != len(addressed):
+            raise ValueError(f"positions {positions} repeat an ion site")
+        if len(addressed) == len(sites):
+            raise ValueError("v2_fast / v2_deep need at least one non-addressed ion site")
+        return self._ion_sites, sorted(addressed)
+
+    METHODS = ("ifta", "gradient", "random", "v2_fast", "v2_deep")
+    ION_METHODS = ("v2_fast", "v2_deep")
     # Default (N, s) per method. "gradient" reaches the quality of IFTA N = 2000 in 150-500 steps
     # (docs/hologram_computation.md, Section 5); IFTA keeps its original defaults.
     METHOD_DEFAULTS = {"ifta": (2000, 1.0), "gradient": (500, 1.3)}
@@ -855,6 +943,8 @@ class DMDServer:
         N, s = cls._method_defaults(method, N, s)
         if method in cls.METHOD_DEFAULTS:
             return (int(N), float(s), bool(double_pass))
+        if method in cls.ION_METHODS:
+            return (N, s, bool(double_pass))
         return (float(r), bool(double_pass))
 
     # ==========================================
@@ -1091,7 +1181,8 @@ class DMDServer:
             An entry of (None, None) (or [(None, None)]) gives an OFF frame
             with all mirrors off.
         beam_waist : float
-        method : "ifta", "gradient" or "random" (N, r and s as for compute_hologram)
+        method : "ifta", "gradient", "random", "v2_fast" or "v2_deep" (N, r and s as for
+            compute_hologram; the v2 methods need set_ion_sites() first)
 
         Returns
         -------

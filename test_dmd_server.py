@@ -142,6 +142,42 @@ def test_holograms_from_positions(dmd):
     dmd.halt()
 
 
+def test_v2_holograms(dmd):
+    """Unified ion-addressing solvers "v2_fast" / "v2_deep" (need all ion sites)."""
+    print("\n[TEST] v2_fast / v2_deep holograms...")
+    sites = [((i - 4) * 50e-6, 0.0) for i in range(9)]
+    addressed = [sites[3], sites[4], sites[6]]
+    dmd.set_ion_sites(None)
+    try:
+        dmd.compute_hologram(addressed, method="v2_fast")
+        raise AssertionError("v2_fast without ion sites should fail")
+    except Exception as e:
+        assert "set_ion_sites" in str(e), e
+    print("  ✓ v2_fast without set_ion_sites() is refused")
+    assert dmd.set_ion_sites(sites) and len(dmd.get_ion_sites()) == 9
+    assert dmd.get_status()["n_ion_sites"] == 9
+    for method in ("v2_fast", "v2_deep"):
+        t = time.time()
+        state = unpack_frame(dmd.compute_hologram(addressed, method=method))
+        assert state.shape == (1600, 2560) and state.any()
+        print(f"  ✓ compute_hologram({method}, 3 of 9) -> {100 * state.mean():.2f}% on, {time.time() - t:.2f}s")
+    seq = [[sites[4]], addressed, [(None, None)]]
+    r = dmd.prepare_ion_sequence(seq, method="v2_fast")
+    assert r["n_frames"] == 3 and r["n_off_frames"] == 1 and r["cache_hits"] == 1
+    print(f"  ✓ prepare_ion_sequence(v2_fast) -> {r}")
+    try:
+        dmd.compute_hologram([(10e-6, 0.0)], method="v2_fast")
+        raise AssertionError("a position off the ion sites should fail")
+    except Exception as e:
+        assert "not one of the ion sites" in str(e), e
+    print("  ✓ positions off the ion sites are refused")
+    dmd.set_ion_sites([((i - 4) * 60e-6, 0.0) for i in range(9)])
+    r = dmd.prepare_ion_sequence([[(0.0, 0.0)]], method="v2_fast")
+    assert r["cache_misses"] == 1, "changing the ion sites must invalidate v2 frames"
+    print("  ✓ new ion sites invalidate cached v2 frames")
+    dmd.halt()
+
+
 def test_upload_sequence(dmd):
     """Test sequence upload."""
     print("\n[TEST] Upload Sequence...")
@@ -267,6 +303,7 @@ def main():
         test_aberration_maps(dmd)
         test_cache(dmd)
         test_holograms_from_positions(dmd)
+        test_v2_holograms(dmd)
         test_upload_sequence(dmd)
         test_flut(dmd)
         test_secondary_grating(dmd)
