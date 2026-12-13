@@ -3,7 +3,8 @@
 %  A Dual-Track (Intuition + Rigor) Self-Contained Optical Monograph
 %
 %  Compiles cleanly with pdfLaTeX, XeLaTeX, or LuaLaTeX (Overleaf: any compiler).
-%  All schematics and quantitative plots are self-contained TikZ / pgfplots.
+%  All schematics and quantitative plots are self-contained TikZ / pgfplots, plus
+%  the high-resolution real-wavefront comparison figure in figures/.
 % =====================================================================================================
 \documentclass[11pt]{article}
 \usepackage[utf8]{inputenc}
@@ -20,6 +21,7 @@
 \usepackage{caption}
 \usepackage{enumitem}
 \usepackage{algorithm,algpseudocode}
+\usepackage{graphicx}
 \usepackage{tikz}
 \usepackage{pgfplots}
 \usepgfplotslibrary{groupplots}
@@ -1501,7 +1503,7 @@ All methods in Table~\ref{tab:unified-benchmark} and Figure~\ref{fig:benchmark-b
 \item \textbf{Baseline Analytical Gradient ($N=500$, $s=1.3$):} Over $3\times$ faster than IFTA ($0.52\text{ s}$) with comparable or superior $5$-ion crosstalk ($1.34\times 10^{-5}$, already $1.8\times$ cleaner than matched-scale IFTA), confirming that analytical adjoints plus global $q$-norm help immediately.
 \item \textbf{Local Prototype (Pixel-MSE + Site Weight, $N=500$ vs.\ $5000$):} Directly benchmarking the earlier laboratory prototype at equal compute ($N=500$, $1.29\text{ s}$) vs.\ full $5000$-step convergence ($12.7\text{ s}$) reveals both why its spatial site insight was valuable and why losing scale-invariant $L_1$ + fast operators held it back: even after $12.7\text{ s}$ ($24\times$ slower), $3$-of-$9$ and $5$-of-$9$ crosstalk remain at $1.45\times 10^{-5}$ and $1.58\times 10^{-5}$ with slightly lower efficiency ($0.1402\%$ and $0.0861\%$).
 \item \textbf{Unified Fixed-Phase (\texttt{IonSite $q=4$ / LSE}, $s=1.3$):} In $0.62\text{--}0.64\text{ s}$ ($2.6\times$ faster than IFTA, $20\times$ faster than the $5000$-step prototype), \texttt{IonSite $q=4$} cuts fixed-phase $\Cmax$ below every prior baseline simultaneously: $2.67\times 10^{-6}$ (\texttt{2\_of\_9}), $7.45\times 10^{-6}$ (\texttt{3\_of\_9}), and $7.84\times 10^{-6}$ (\texttt{5\_of\_9}), while \texttt{LSE} achieves \textbf{$3.43\times 10^{-7}$} on single-ion \texttt{1\_of\_9}.
-\item \textbf{Full Unified Framework (\texttt{FreePhase + IonSite + Rank-1}, $N=500+R400$):} On multi-ion addressing (\texttt{5\_of\_9}), adding $135\text{ ms}$ phase pre-optimization + $60\text{ ms}$ rank-1 discrete cleanup runs in \textbf{$0.802\text{ s}$ total} (still $>2\times$ faster than IFTA!) while multiplying useful spot power by \textbf{$2.96\times$} ($0.0861\% \to \mathbf{0.2549\%}$), suppressing spot non-uniformity to \textbf{$U = 0.001$ ($0.1\%$)}, and slashing worst-case crosstalk by \textbf{$9.0\times$} vs.\ matched-scale IFTA ($\mathbf{2.61\times 10^{-6}}$ vs.\ $2.36\times 10^{-5}$)! Running an anytime reduced budget ($N=300+R400$) reaches $0.2551\%$ power and $3.47\times 10^{-6}$ crosstalk in just \textbf{$0.560\text{ s}$} ($3\times$ faster than IFTA).
+\item \textbf{Full Unified Framework (\texttt{FreePhase + IonSite + Rank-1}):} In its fast $0.80\text{ s}$ configuration ($N=500+R400$) on \texttt{5\_of\_9}, adding $135\text{ ms}$ phase pre-optimization + $60\text{ ms}$ rank-1 cleanup multiplies useful spot power by \textbf{$2.96\times$} ($0.0861\% \to \mathbf{0.2549\%}$), holds non-uniformity at $U = 0.001$, and cuts $\Cmax$ to $2.61\times 10^{-6}$ ($3\times$ anytime $N=300$ runs in $0.560\text{ s}$). Extending the solver to \textbf{\texttt{Unified Best v2}} ($N=2000$, zeroed dark target $P|_{\Omega_{\bar S}}=0$, $\alpha_{\mathrm{tail}}=0.3$, and $8$-round sub-pixel $256$-grid rank-1 cleanup) reaches the deep-$10^{-7}$ to low-$10^{-6}$ crosstalk regime across every tested configuration in $2.60\text{--}2.98\text{ s}$ (still $4.3\times\text{--}4.9\times$ faster than the $5000$-step STE prototype): $\mathbf{1.57\times 10^{-7}}$ (\texttt{1\_of\_9}), $\mathbf{3.98\times 10^{-7}}$ (\texttt{2\_of\_9}), $\mathbf{1.30\times 10^{-6}}$ (\texttt{3\_of\_9}), and $\mathbf{1.28\times 10^{-6}}$ (\texttt{5\_of\_9}, $U = \mathbf{0.000}$).
 \end{enumerate}
 
 \begin{table}[H]
@@ -1513,31 +1515,34 @@ All methods in Table~\ref{tab:unified-benchmark} and Figure~\ref{fig:benchmark-b
 \toprule
 Task & Algorithm Variant & Time (s) & $\etaspots$ (\%) & Worst $\Cmax$ & Uniformity $U$ \\
 \midrule
-\multirow{6}{*}{\texttt{1\_of\_9}}
+\multirow{7}{*}{\texttt{1\_of\_9}}
   & IFTA ($s=1.0$, 30 iters)           & 1.681 & 0.2117 & $1.87\times 10^{-6}$ & --- \\
   & IFTA ($s=1.3$, 30 iters)           & 1.676 & 0.3575 & $2.48\times 10^{-6}$ & --- \\
   & Baseline Grad ($N=500$, $s=1.3$)   & \textbf{0.523} & 0.3578 & $1.12\times 10^{-6}$ & --- \\
   & Site-MSE Prototype ($N=5000$)      & 12.707 & 0.3431 & $6.44\times 10^{-7}$ & --- \\
-  & Unified \texttt{IonSite LSE} ($N=500$) & 0.619 & 0.3576 & $\mathbf{3.43\times 10^{-7}}$ & --- \\
+  & Unified \texttt{IonSite LSE} ($N=500$) & 0.619 & 0.3576 & $3.43\times 10^{-7}$ & --- \\
   & Unified \texttt{IonSite q=4 + Rank1} & 0.627 & \textbf{0.3579} & $1.34\times 10^{-6}$ & --- (10 flips) \\
+  & Unified \texttt{Best v2} ($N=2000+R8$) & 2.600 & 0.3578 & $\mathbf{1.57\times 10^{-7}}$ & --- (36 flips) \\
 \midrule
-\multirow{5}{*}{\texttt{2\_of\_9}}
+\multirow{6}{*}{\texttt{2\_of\_9}}
   & IFTA ($s=1.3$, 30 iters)           & 1.676 & \textbf{0.2156} & $3.61\times 10^{-6}$ & \textbf{0.000} \\
   & Baseline Grad ($N=500$, $s=1.3$)   & \textbf{0.527} & 0.2155 & $4.04\times 10^{-6}$ & \textbf{0.000} \\
   & Site-MSE Prototype ($N=5000$)      & 12.724 & 0.2085 & $5.29\times 10^{-6}$ & \textbf{0.000} \\
   & Unified \texttt{IonSite q=4} ($N=500$) & 0.633 & 0.2155 & $2.67\times 10^{-6}$ & 0.002 \\
-  & Unified \texttt{IonSite q=4 + Rank1} & 0.641 & 0.2155 & $\mathbf{1.97\times 10^{-6}}$ & 0.002 (7 flips) \\
+  & Unified \texttt{IonSite q=4 + Rank1} & 0.641 & 0.2155 & $1.97\times 10^{-6}$ & 0.002 (7 flips) \\
+  & Unified \texttt{Best v2} ($N=2000+R8$) & 2.690 & 0.2154 & $\mathbf{3.98\times 10^{-7}}$ & \textbf{0.000} (86 flips) \\
 \midrule
-\multirow{7}{*}{\texttt{3\_of\_9}}
+\multirow{8}{*}{\texttt{3\_of\_9}}
   & IFTA ($s=1.3$, 30 iters)           & 1.678 & 0.1438 & $8.38\times 10^{-6}$ & 0.005 \\
   & Baseline Grad ($N=500$, $s=1.3$)   & \textbf{0.522} & 0.1436 & $9.92\times 10^{-6}$ & 0.003 \\
   & Site-MSE Prototype ($N=500$)       & 1.289 & 0.1384 & $1.25\times 10^{-5}$ & 0.001 \\
   & Site-MSE Prototype ($N=5000$)      & 12.680 & 0.1402 & $1.45\times 10^{-5}$ & \textbf{0.000} \\
   & Unified \texttt{IonSite q=4} ($N=500$) & 0.635 & 0.1437 & $7.45\times 10^{-6}$ & 0.002 \\
   & Unified \texttt{FreePhase} ($s=1.3$) & 0.785 & \textbf{0.1790} & $6.39\times 10^{-6}$ & 0.003 \\
-  & Unified \texttt{FreePhase + Rank1}   & 0.771 & \textbf{0.1790} & $\mathbf{5.24\times 10^{-6}}$ & 0.003 (6 flips) \\
+  & Unified \texttt{FreePhase + Rank1}   & 0.771 & \textbf{0.1790} & $5.24\times 10^{-6}$ & 0.003 (6 flips) \\
+  & Unified \texttt{Best v2} ($N=2000+R8$) & 2.977 & 0.1789 & $\mathbf{1.30\times 10^{-6}}$ & 0.001 (126 flips) \\
 \midrule
-\multirow{9}{*}{\texttt{5\_of\_9}}
+\multirow{10}{*}{\texttt{5\_of\_9}}
   & IFTA ($s=1.0$, 30 iters)           & 1.680 & 0.0509 & $4.09\times 10^{-5}$ & 0.004 \\
   & IFTA ($s=1.3$, 30 iters)           & 1.680 & 0.0861 & $2.36\times 10^{-5}$ & 0.012 \\
   & Baseline Grad ($N=500$, $s=1.3$)   & \textbf{0.527} & 0.0862 & $1.34\times 10^{-5}$ & 0.004 \\
@@ -1545,8 +1550,9 @@ Task & Algorithm Variant & Time (s) & $\etaspots$ (\%) & Worst $\Cmax$ & Uniform
   & Site-MSE Prototype ($N=5000$)      & 12.703 & 0.0861 & $1.58\times 10^{-5}$ & \textbf{0.000} \\
   & Unified \texttt{IonSite q=4} ($N=500$) & 0.633 & 0.0862 & $7.84\times 10^{-6}$ & 0.001 \\
   & Unified \texttt{FreePhase} ($s=1.3$) & 0.792 & 0.2549 & $3.07\times 10^{-6}$ & 0.001 \\
-  & Unified \texttt{FP+Rank1} ($N=300$)  & 0.560 & \textbf{0.2551} & $3.47\times 10^{-6}$ & 0.001 \\
-  & Unified \texttt{FP+Rank1} ($N=500$)  & 0.802 & 0.2549 & $\mathbf{2.61\times 10^{-6}}$ & 0.001 (3 flips) \\
+  & Unified \texttt{FP+Rank1} ($N=300$)  & 0.560 & 0.2551 & $3.47\times 10^{-6}$ & 0.001 \\
+  & Unified \texttt{FP+Rank1} ($N=500$)  & 0.802 & 0.2549 & $2.61\times 10^{-6}$ & 0.001 (3 flips) \\
+  & Unified \texttt{Best v2} ($N=2000+R8$) & 2.810 & \textbf{0.2554} & $\mathbf{1.28\times 10^{-6}}$ & \textbf{0.000} (137 flips) \\
 \bottomrule
 \end{tabular}
 \end{table}
@@ -1600,6 +1606,132 @@ Task & Algorithm Variant & Time (s) & $\etaspots$ (\%) & Worst $\Cmax$ & Uniform
 \caption{Visualizing the simultaneous Pareto leap on real \texttt{5\_of\_9} Bloodstone holograms: combining spatial error shaping, phase optimization, and rank-1 discrete cleanup nearly triples delivered ion power ($0.086\% \to 0.255\%$) while suppressing crosstalk by $9.0\times$ relative to matched-scale IFTA---and cutting runtime below half of IFTA.}
 \label{fig:benchmark-bars}
 \end{figure}
+
+Figure~\ref{fig:ion-chain-comparison} complements these summary numbers with a direct spatial 2D log-intensity map and 1D axial profile across the \texttt{3\_of\_9} ion chain (addressed spots at $-4, 0, +8\,\mu\text{m}$ out of $\{-16, \dots, +16\}\,\mu\text{m}$ IP3). Comparing all four solvers on the identical measured Bloodstone wavefront reveals a clear structural contrast:
+\begin{itemize}[leftmargin=1.5em]
+\item \textbf{IFTA ($s=1.3$, $N=2000$)} and \textbf{Gradient Only ($s=1.3$, $N=500$)} produce a smooth $\sim 10^{-5}\text{--}10^{-6}$ speckle floor across the entire window ($\Cmax = 8.38\times 10^{-6}$ and $9.92\times 10^{-6}$; 1D ion-center max $4.14\times 10^{-6}$ and $8.17\times 10^{-6}$), with baseline Gradient finishing in just $0.52\text{ s}$ ($3.2\times$ faster than IFTA).
+\item \textbf{Callum's STE prototype ($N=5000$)} carves narrow dark pinholes directly over the six dark ion centers along the 1D line cut (1D center max $2.67\times 10^{-6}$, 1D disk-mean max $1.99\times 10^{-6}$), yet leaves surrounding $10^{-4}$ speckle ridges that spill onto the outer edges of the $w_0 = 1\,\mu\text{m}$ ion disks ($\Cmax = 1.45\times 10^{-5}$, $12.66\text{ s}$) and misses the clean rectangular window-shaping boundary.
+\item \textbf{Unified Best v2 (\texttt{FreePhase + Zeroed Dark P + IonSite + Fine Rank-1}, $N=2000+R8$)} carves broad concentric dark wells into the $10^{-7}\text{--}10^{-8}$ floor across every unaddressed ion guard disk while suppressing surrounding ridges---winning every metric simultaneously: 2D disk crosstalk $\Cmax = \mathbf{1.30\times 10^{-6}}$ ($11.2\times$ lower than Callum, $6.4\times$ lower than IFTA), 1D ion-center max $\mathbf{1.23\times 10^{-6}}$ ($2.2\times$ lower than Callum), 1D disk-mean max $\mathbf{6.69\times 10^{-7}}$, and $+24\text{--}28\%$ higher delivered power ($\etaspots = \mathbf{0.1789\%}$, $U = 0.001$) in $2.98\text{ s}$ ($4.3\times$ faster than Callum).
+\end{itemize}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{figures/ion_chain_comparison_3of9.png}
+\caption{Spatial 2D log-intensity maps (left, $\mathrm{IP3}$ camera orientation) and 1D axial profiles (right, exact $4\times$-oversampled float64 Zoom DFT along the $-45^\circ$ ion chain) comparing IFTA ($s=1.3$, $N=2000$), Callum's STE prototype ($N=5000$), baseline Gradient Only ($s=1.3$, $N=500$), and our upgraded Unified Best v2 solver (\texttt{FreePhase + Zeroed Dark P + IonSite q=4 + Fine 8x800 Rank1}, $N=2000+R8$) on the real Bloodstone \texttt{3\_of\_9} target ($-4, 0, +8\,\mu\text{m}$ addressed; shaded columns indicate non-addressed ion disks of radius $w_0 = 1\,\mu\text{m}$).}
+\label{fig:ion-chain-comparison}
+\end{figure}
+
+\subsection{Halving the Solve Time and Deepening the Nulls: \texttt{v2-fast} and \texttt{v2-deep}}
+\label{sec:v2-fast}
+
+The \texttt{Unified Best v2} recipe of Figure~\ref{fig:ion-chain-comparison} spends $2.48\text{ s}$ of its $2.91\text{ s}$ in the $N=2000$ annealed Adam loop. Profiling one iteration ($1.24\text{ ms}$) shows that the bottleneck is not the matrix products of the Zoom-DFT propagator: the largest single cost ($0.50\text{ ms}$) is the memory-bound fused Adam update, which streams $48$ bytes per mirror and also visits the $600$ columns outside the Pass-1 Fourier-plane pupil that are always dark. Two further observations shaped the redesign:
+\begin{itemize}[leftmargin=1.5em]
+\item \textbf{Reduced precision is safe at the dark disks.} Running the forward and adjoint propagator products in TF32 or FP16 perturbs the field gradient by $|\delta g|^2/I_{\mathrm{peak}} \approx 5\times 10^{-11}$ at the unaddressed disks, bounding the intensity error near $10^{-8}$---$40\text{--}100\times$ below the crosstalk being optimized. Low precision therefore changes which binary solution a run converges to, not the accuracy of the solution it reports, because every reported number is re-evaluated in float64 after binarization.
+\item \textbf{Single-seed comparisons are not reliable at the $10^{-7}$ level.} Across random initializations ($\theta_0 + 10^{-3}\xi$) the reference recipe's $\Cmax$ on \texttt{3\_of\_9} spans $1.7\text{--}3.5\times 10^{-6}$ (median $1.99\times 10^{-6}$; the $1.30\times 10^{-6}$ of Table~\ref{tab:unified-benchmark} is its unperturbed run), and on \texttt{2\_of\_9} the median moves from $4.8\times 10^{-7}$ to $1.4\times 10^{-6}$ between two disjoint seed sets. All comparisons below are therefore medians over six runs (the unperturbed run plus five seeds).
+\end{itemize}
+
+The accelerated solver keeps the loss, target and annealing schedule unchanged and alters only how each iteration is executed:
+\begin{enumerate}[leftmargin=1.5em]
+\item \textbf{Active-pupil latents.} The latent field $\theta$ and the Adam moments are stored only over the $1600\times 1960$ illuminated pupil instead of the full $1600\times 2560$ array.
+\item \textbf{Half-precision tensor-core propagation.} The fused update writes the relaxed transmittance $\sigma(\theta/T)$ directly as packed FP16, so the first propagator stage is a single FP16 GEMM with FP32 accumulation; the adjoint is likewise an FP16 product. Because Adam is invariant to a constant rescaling of the gradient (with $\epsilon$ rescaled accordingly), the back-projected error is scaled into the FP16 range by a factor that tracks the previous iteration's maximum, and the solver raises an error rather than returning a pattern if an overflow is ever detected. Together these changes reduce one iteration from $1.24$ to $\approx 0.68\text{ ms}$.
+\item \textbf{GPU-resident discrete refinement.} The rank-1 single-mirror flips of Section~\ref{sec:rank1} are decided on the GPU inside a captured CUDA graph, synchronizing once per round; with first-improvement acceptance this selects exactly the same flips as before at $3\text{--}4\times$ lower cost. The tuned variant instead accepts the \emph{best} improving flip among $K=800$ candidates, ranked by the gradient of a smooth-maximum surrogate of the fine-grid disk objective, for $12$ rounds.
+\item \textbf{Graph-captured phase pre-optimization.} The multi-start crest-factor phase search of Section~\ref{sec:free-phase} is captured as a CUDA graph and returns identical phases in $30\text{ ms}$ instead of $\approx 120\text{ ms}$.
+\end{enumerate}
+\texttt{v2-fast} applies these with the original $N=2000$; \texttt{v2-deep} spends the saved time on a longer anneal ($N=3500$) with a slightly softer tail weight ($\alpha_{\mathrm{tail}} = 0.25$).
+
+\begin{table}[H]
+\centering
+\caption{\texttt{Unified Best v2} versus its accelerated variants on the real Bloodstone wavefront (strict post-binarization float64 evaluation). Medians over six runs (five for the reference) with interquartile range; time is the median wall-clock solve (phase pre-optimization, setup, annealing loop and refinement; geometry construction excluded), RTX 5060 Ti.}
+\label{tab:v2-fast}
+\small
+\begin{tabular}{@{}llccc@{}}
+\toprule
+Task & Solver & Time (s) & $\etaspots$ (\%) & $\Cmax$ median [IQR] \\
+\midrule
+\multirow{3}{*}{\texttt{1\_of\_9}}
+  & \texttt{Best v2} ($N=2000+R8$)  & 2.54 & 0.3577 & $8.7\times 10^{-8}$ [$8.2$--$13$]$\times 10^{-8}$ \\
+  & \texttt{v2-fast} ($N=2000$)     & \textbf{1.49} & 0.3577 & $3.9\times 10^{-8}$ [$3.0$--$5.4$]$\times 10^{-8}$ \\
+  & \texttt{v2-deep} ($N=3500$)     & 2.46 & 0.3576 & $\mathbf{2.4\times 10^{-8}}$ [$2.3$--$3.0$]$\times 10^{-8}$ \\
+\midrule
+\multirow{3}{*}{\texttt{2\_of\_9}}
+  & \texttt{Best v2} ($N=2000+R8$)  & 2.76 & 0.2154 & $4.8\times 10^{-7}$ [$4.7$--$17$]$\times 10^{-7}$ \\
+  & \texttt{v2-fast} ($N=2000$)     & \textbf{1.43} & 0.2156 & $4.6\times 10^{-7}$ [$4.2$--$5.2$]$\times 10^{-7}$ \\
+  & \texttt{v2-deep} ($N=3500$)     & 2.44 & 0.2154 & $\mathbf{2.4\times 10^{-7}}$ [$2.1$--$2.5$]$\times 10^{-7}$ \\
+\midrule
+\multirow{3}{*}{\texttt{3\_of\_9}}
+  & \texttt{Best v2} ($N=2000+R8$)  & 2.91 & 0.1791 & $2.0\times 10^{-6}$ [$1.7$--$3.5$]$\times 10^{-6}$ \\
+  & \texttt{v2-fast} ($N=2000$)     & \textbf{1.46} & 0.1791 & $8.5\times 10^{-7}$ [$8.2$--$9.1$]$\times 10^{-7}$ \\
+  & \texttt{v2-deep} ($N=3500$)     & 2.47 & 0.1790 & $\mathbf{4.2\times 10^{-7}}$ [$4.1$--$4.3$]$\times 10^{-7}$ \\
+\midrule
+\multirow{3}{*}{\texttt{5\_of\_9}}
+  & \texttt{Best v2} ($N=2000+R8$)  & 2.85 & 0.2553 & $1.3\times 10^{-6}$ [$1.2$--$1.3$]$\times 10^{-6}$ \\
+  & \texttt{v2-fast} ($N=2000$)     & \textbf{1.46} & 0.2553 & $1.0\times 10^{-6}$ [$0.85$--$1.7$]$\times 10^{-6}$ \\
+  & \texttt{v2-deep} ($N=3500$)     & 2.47 & 0.2550 & $\mathbf{4.0\times 10^{-7}}$ [$3.1$--$4.9$]$\times 10^{-7}$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Table~\ref{tab:v2-fast} summarizes the outcome. \texttt{v2-fast} halves the solve time on every case ($1.43\text{--}1.49\text{ s}$) while lowering the median $\Cmax$ everywhere and leaving the delivered power unchanged. \texttt{v2-deep} brings the two hardest chains, \texttt{3\_of\_9} and \texttt{5\_of\_9}, to $4.2\times 10^{-7}$ and $4.0\times 10^{-7}$ in $2.47\text{ s}$---below $5\times 10^{-7}$ even at the upper quartile and $3.2\text{--}4.8\times$ below the reference median---while still running faster than the original recipe. Two checks guard against the refinement merely exploiting the evaluator: on a held-out evaluation grid shifted by half a sample (never seen by the optimizer) $\Cmax$ agrees within $4\%$ in every case, and under $0.10\lambda$ RMS low-order Zernike drift (50 realizations) the \texttt{v2-deep} medians remain $4.5\times 10^{-7}$ and $3.5\times 10^{-7}$ on \texttt{3\_of\_9} and \texttt{5\_of\_9} (reference: $2.2\times 10^{-6}$ and $1.4\times 10^{-6}$). On 20-ion chains (\texttt{10\_of\_20}, \texttt{16\_of\_20}) the half-precision annealing loop alone runs in $1.7\text{ s}$ versus $3.0\text{ s}$, with lower crosstalk ($4.2\times 10^{-6}$ vs.\ $4.6\times 10^{-6}$ and $2.9\times 10^{-6}$ vs.\ $4.7\times 10^{-6}$) and delivered power within $0.4\%$.
+
+Figure~\ref{fig:ion-chain-v2-fast} repeats the spatial comparison of Figure~\ref{fig:ion-chain-comparison} for the new solvers. The \texttt{v2-fast} and \texttt{v2-deep} panels show the run whose $\Cmax$ is closest to its six-run median, so they are representative rather than best-case. Along the chain, \texttt{v2-deep} lowers the floor over every unaddressed disk, with its 1D ion-center maximum falling to $2.6\times 10^{-7}$ (reference $1.2\times 10^{-6}$). \texttt{v2-fast} is not uniformly better on this secondary metric: its 2D disk crosstalk is lower than the reference on every case, but its 1D ion-center maximum is slightly higher on \texttt{2\_of\_9} and \texttt{5\_of\_9}.
+
+\paragraph{Limits.} No alternative annealing schedule (cosine, two-segment, warm-restart learning rates) improved on geometric cooling, and neither more refinement rounds, larger candidate sets nor keep-best-of-two restarts helped. Shortening the anneal degrades the single- and two-ion cases first: $N=1400$ runs in $\approx 1.05\text{ s}$ but with $1.5\text{--}2\times$ higher crosstalk, so a sub-second solve at equal quality is not reached by this route.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{figures/ion_chain_v2_fast_3of9.png}
+\caption{Spatial 2D log-intensity maps (left, $\mathrm{IP3}$ camera orientation) and 1D axial profiles (right, exact $4\times$-oversampled float64 Zoom DFT along the $-45^\circ$ ion chain) on the real Bloodstone \texttt{3\_of\_9} target, comparing IFTA ($s=1.3$, $N=2000$), the original \texttt{Unified Best v2} (unperturbed run, as in Figure~\ref{fig:ion-chain-comparison}), \texttt{v2-fast} (FP16 tensor-core loop, $N=2000$, best-improvement fine refinement) and \texttt{v2-deep} ($N=3500$, $\alpha_{\mathrm{tail}}=0.25$). The \texttt{v2-fast} and \texttt{v2-deep} runs shown are those closest to their six-run median $\Cmax$. Times are single warm, synchronized solves; shaded columns indicate non-addressed ion disks of radius $w_0 = 1\,\mu\text{m}$.}
+\label{fig:ion-chain-v2-fast}
+\end{figure}
+
+Figure~\ref{fig:ion-chain-summary} closes the comparison by placing the final \texttt{v2-fast} solver next to the two baselines it replaces and the original \texttt{Unified Best v2}, all on the identical measured wavefront and \texttt{3\_of\_9} target. Against classical IFTA ($s=1.3$, $N=2000$), \texttt{v2-fast} is slightly faster ($1.45$ vs.\ $1.67\text{ s}$), delivers $24\%$ more power to the addressed ions ($\etaspots = 0.179\%$ vs.\ $0.144\%$) and lowers the worst disk crosstalk $9.7\times$ ($8.7\times 10^{-7}$ vs.\ $8.4\times 10^{-6}$). Against Callum's STE prototype ($N=5000$) it is $8.7\times$ faster, delivers $28\%$ more power and lowers $\Cmax$ $16.7\times$ (from $1.4\times 10^{-5}$); along the 1D chain its ion-center maximum ($1.0\times 10^{-6}$) is $2.6\times$ and $4.1\times$ below the STE and IFTA values. Relative to the original \texttt{Unified Best v2}, it reaches lower 2D crosstalk in half the time.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{figures/ion_chain_summary_3of9.png}
+\caption{Final comparison on the real Bloodstone \texttt{3\_of\_9} target ($-4, 0, +8\,\mu\text{m}$ addressed): classical IFTA ($s=1.3$, $N=2000$), Callum's STE prototype ($N=5000$), the original \texttt{Unified Best v2} ($N=2000+R8$, unperturbed run) and the final \texttt{v2-fast} solver (FP16 tensor-core annealing, $N=2000$, best-improvement fine refinement; run closest to its six-run median $\Cmax$). Left: 2D log-intensity maps in $\mathrm{IP3}$ camera orientation; right: exact $4\times$-oversampled float64 Zoom-DFT profile along the $-45^\circ$ ion chain, with shaded columns marking the non-addressed ion disks of radius $w_0 = 1\,\mu\text{m}$. All metrics are post-binarization; times are single warm, synchronized solves.}
+\label{fig:ion-chain-summary}
+\end{figure}
+
+\subsection{Method Selection for Ion-Addressing Experiments}
+\label{sec:method-selection}
+
+All solvers compared in this monograph are available as methods of \texttt{DMD.calculate\_dmd\_state} in \texttt{pySLM2}: the threshold holograms (\texttt{simple}, \texttt{random}), IFTA (\texttt{ifta}), the baseline analytical gradient (\texttt{gradient}), Callum's STE prototype (\texttt{callum}) and the three unified solvers (\texttt{unified\_v2}, \texttt{v2\_fast}, \texttt{v2\_deep}). Each method loads its own tested defaults, so the configurations of Table~\ref{tab:method-selection} are reproduced without further settings; the unified methods and \texttt{callum} build their target from the ion-site positions, the addressed subset and the beam waist. On the measured Bloodstone wavefront these library methods return binary patterns identical, mirror for mirror, to the benchmark solvers on all four chain configurations. Table~\ref{tab:method-selection} collects their measured performance under the conditions of Table~\ref{tab:unified-benchmark}.
+
+\begin{table}[H]
+\centering
+\caption{All hologram methods on the real Bloodstone wavefront (strict post-binarization float64 evaluation). Time: one warm, synchronized solve on \texttt{3\_of\_9}. Deterministic default runs, except the three unified solvers, for which $\Cmax$ is the median over six runs (Table~\ref{tab:v2-fast}). IFTA uses $s=1.3$, $N=2000$; \texttt{gradient} $s=1.3$, $N=500$; \texttt{random} $r=10$.}
+\label{tab:method-selection}
+\small
+\begin{tabular}{@{}lrcccccc@{}}
+\toprule
+ & & \multicolumn{2}{c}{$\etaspots$ (\%)} & \multicolumn{4}{c}{$\Cmax$} \\
+\cmidrule(lr){3-4}\cmidrule(l){5-8}
+Method & Time (s) & \texttt{3\_of\_9} & \texttt{5\_of\_9} & \texttt{1\_of\_9} & \texttt{2\_of\_9} & \texttt{3\_of\_9} & \texttt{5\_of\_9} \\
+\midrule
+\texttt{simple}     & 0.015 & 0.026 & 0.030 & $7.0\times 10^{-3}$ & $1.2\times 10^{-1}$ & $1.0$ & $5.0\times 10^{-1}$ \\
+\texttt{random}     & 0.016 & 0.136 & 0.082 & $1.0\times 10^{-5}$ & $3.1\times 10^{-5}$ & $8.1\times 10^{-5}$ & $2.1\times 10^{-4}$ \\
+\texttt{ifta}       & 1.67  & 0.144 & 0.086 & $2.5\times 10^{-6}$ & $3.6\times 10^{-6}$ & $8.4\times 10^{-6}$ & $2.4\times 10^{-5}$ \\
+\texttt{gradient}   & 0.52  & 0.144 & 0.086 & $1.1\times 10^{-6}$ & $4.0\times 10^{-6}$ & $9.9\times 10^{-6}$ & $1.3\times 10^{-5}$ \\
+\texttt{callum}     & 12.6  & 0.140 & 0.086 & $6.4\times 10^{-7}$ & $5.3\times 10^{-6}$ & $1.4\times 10^{-5}$ & $1.6\times 10^{-5}$ \\
+\texttt{unified\_v2} & 2.9  & 0.179 & 0.255 & $8.7\times 10^{-8}$ & $4.8\times 10^{-7}$ & $2.0\times 10^{-6}$ & $1.3\times 10^{-6}$ \\
+\texttt{v2\_fast}   & \textbf{1.45} & 0.179 & 0.255 & $3.9\times 10^{-8}$ & $4.6\times 10^{-7}$ & $8.5\times 10^{-7}$ & $1.0\times 10^{-6}$ \\
+\texttt{v2\_deep}   & 2.47  & 0.179 & 0.255 & $\mathbf{2.4\times 10^{-8}}$ & $\mathbf{2.4\times 10^{-7}}$ & $\mathbf{4.2\times 10^{-7}}$ & $\mathbf{4.0\times 10^{-7}}$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{rigorbox}[Recommendation for a Proper Ion-Addressing Experiment]
+Use \textbf{\texttt{v2\_deep}} for holograms prepared ahead of an experiment, and \textbf{\texttt{v2\_fast}} when holograms must be recomputed during the experiment (recalibration loops, scans over many ion configurations, updates between shots).
+\begin{enumerate}[leftmargin=1.5em]
+\item \textbf{Crosstalk decides addressing fidelity.} The unified solvers have the lowest worst-case crosstalk on every configuration after binarization---the pattern the DMD actually displays---at equal or higher delivered power. \texttt{v2\_deep} is lowest: median $\Cmax \approx 4\times 10^{-7}$ on \texttt{3\_of\_9} and \texttt{5\_of\_9}, $20\text{--}60\times$ below IFTA, the baseline gradient and the STE prototype, and $3\text{--}5\times$ below \texttt{unified\_v2}.
+\item \textbf{The margin is physical, not an artefact of the evaluator.} $\Cmax$ on a half-sample-shifted grid never seen by the optimizer agrees within $4\%$, and under $0.10\lambda$ RMS low-order Zernike drift the \texttt{v2\_deep} medians remain $4.5\times 10^{-7}$ and $3.5\times 10^{-7}$ (\texttt{unified\_v2}: $2.2\times 10^{-6}$ and $1.4\times 10^{-6}$).
+\item \textbf{Darkest ion centres.} Along the chain, \texttt{v2\_deep} also gives the lowest intensity at the dark ion centres (median 1D centre maximum $3.7\times 10^{-7}$ and $3.6\times 10^{-7}$ versus $1.0\times 10^{-6}$ and $4.8\times 10^{-7}$ for \texttt{unified\_v2}), whereas \texttt{v2\_fast} is slightly worse than \texttt{unified\_v2} on this metric for \texttt{2\_of\_9} and \texttt{5\_of\_9}.
+\item \textbf{Time is not the constraint for precomputed holograms.} $2.5\text{ s}$ per configuration is negligible when holograms are generated once before a run, so the extra second over \texttt{v2\_fast} is worth spending; \texttt{v2\_fast} ($1.45\text{ s}$) is the choice whenever time per hologram matters.
+\item \textbf{The other methods are references.} \texttt{unified\_v2} reproduces the earlier published numbers and runs without a GPU; IFTA, the baseline gradient and the STE prototype remain comparison baselines; \texttt{simple} and \texttt{random} are for alignment and quick checks only.
+\end{enumerate}
+In practice, keep the deterministic default settings so every hologram can be regenerated exactly and record the solver details with the data; for a critical configuration, generate a few seeds and keep the pattern with the lowest crosstalk evaluated on the measured wavefront. These figures are simulation limits for a calibrated wavefront: DMD off-state leakage, scatter and calibration error add to them on the bench, so the final verification is HDR camera metrology followed by ion-based measurements (Section~\ref{sec:synthesis}).
+\end{rigorbox}
 
 \subsection{Statistical Repeatability (5-Seed IQR) and Optical Drift Robustness}
 
