@@ -88,15 +88,12 @@ def main():
             # Query minimum picture time on a 1-frame alloc later
             pass
 
-        # Load real aberration maps (padded to 1600x2560 for DMDServer)
+        # Load real aberration maps. DMDServer takes the 1600x1960 FP maps as they are and
+        # applies the double-pass sign itself (-phi0 - phi1 + phi2; phi2 = 0 here).
         phi0_fp = np.load(str(PHI0_PATH)).astype(np.float64)
         phi1_fp = np.load(str(PHI1_PATH)).astype(np.float64)
         amp0_fp = np.load(str(AMP0_PATH)).astype(np.float64)
-        phi0 = np.zeros((1600, 2560), dtype=np.float64)
-        phi1 = np.zeros((1600, 2560), dtype=np.float64)
-        phi0[:, :1960] = -phi0_fp
-        phi1[:, :1960] = -phi1_fp
-        server.set_aberration_maps(phi0, phi1)
+        server.set_aberration_maps(phi0_fp, phi1_fp)
 
         # Warm-up pySLM2 CUDA kernels
         m13 = (200.0 / 250.0) * (44.5 / 600.0)

@@ -671,6 +671,9 @@ The total aberration is measured in stages:
 
 The sign flip in double-pass is because the light traverses the system in reverse on the second pass.
 
+The Bloodstone optics are always double pass, so `dmd_server.py` uses only the double-pass form, on a
+1600 × 1960 model of the FP region (maps of that shape), with the hologram in DMD columns 0:1960.
+
 ### 5.5a In-Situ Characterization Using the Ions Themselves
 
 The camera-based two-patch interferometry above measures aberrations *up to the imaging

@@ -4,6 +4,11 @@ DMD NDSP Server for Bloodstone ARTIQ Control System
 This server exposes RPC methods for controlling the Vialux DLP9000XUV DMD
 via the sipyco protocol, following the same pattern as the Spectrum AWG server.
 
+The Bloodstone optics are always double pass. Every hologram is computed on a 1600 x 1960 model
+of the Fourier-plane (FP) region with input phase -phi0 - phi1 + phi2 (aberration maps of shape
+(1600, 1960)) and placed in columns 0:1960 of the 1600 x 2560 frame; columns 1960:2560 are OFF
+except the IP1 pupil (columns 2060:2560) when configured. See "DMD geometry and optics" below.
+
 Usage:
     python dmd_server.py [--port 12345] [--bind 0.0.0.0]
 
@@ -52,10 +57,75 @@ except ImportError:
 
 try:
     import pySLM2
-    from pySLM2 import DLP9000, HermiteGaussian, RectangularWindowRectangle
+    from pySLM2 import DMD, HermiteGaussian, RectangularWindowRectangle
     PYSLM2_AVAILABLE = True
 except ImportError:
     PYSLM2_AVAILABLE = False
+
+
+# ==========================================
+# DMD geometry and optics (Bloodstone, always double pass)
+# ==========================================
+#
+# The DLP9000XUV frame is 1600 x 2560 mirrors (rows x columns). The optics are double pass:
+#   FP1 = columns 0-2060: the hologram in columns 0-1960, then a ~100 px guard band (OFF)
+#   IP1 = columns 2060-2560: the retro-reflected pupil (_apply_pupil), OFF unless configured
+# Holograms are computed on a 1600 x 1960 model of the FP region only (the measured aberration
+# maps cover exactly that region) and then placed in columns 0:1960 of the full frame.
+# The input phase is -phi0 - phi1 + phi2 (the double-pass sign; the reference is the Stage 3
+# launcher in Faizan_DMD/.../Bloodstone_Defocus_Lab_Final, slot coefficients -1, -1, +1).
+
+DMD_NY, DMD_NX = 1600, 2560          # full DLP9000XUV frame (rows, columns)
+FP_NX = 1960                         # hologram columns 0:FP_NX
+FP_SHAPE = (DMD_NY, FP_NX)           # shape of the FP model and of every aberration map
+IP1_COL_START = 2060                 # IP1 pupil columns IP1_COL_START:DMD_NX
+PIXEL_PITCH = 7.56e-6
+WAVELENGTH = 369e-9
+FOCAL_LENGTH = 250e-3
+PERIODICITY = 4
+THETA = -np.pi / 4
+NEGATIVE_ORDER = True
+ABERRATION_CONVENTION = "double-pass: -phi0 - phi1 + phi2, FP model 1600x1960 in columns 0:1960"
+
+# Ion positions (compute_hologram, prepare_*_sequence, set_ion_sites) are (x, y) in meters at the
+# pySLM2 image plane, in the ion-chain frame: the FIRST coordinate x is along the ion chain, i.e. the
+# lab's chain axis "Y" (Bloodstone lab labels: Z = propagation, Y = ion chain, X = the rest; a 90 degree
+# fold mirror means Y is gravity along the DMD and relay boards but not at the ions). Send a chain as
+# [(x_i, 0.0), ...], not [(0.0, y_i), ...]. The target is HermiteGaussian(-x, -y).rotate(-pi/4), the
+# lab convention also used by pySLM2's ion solvers. In simulation it puts the chain perpendicular to
+# the line from the zeroth to the first diffraction order, as the optics require (confirmed by Faizan
+# Samad, 2026-12-14); (0.0, y) positions would land parallel to it. Not yet checked on hardware: which
+# end of the chain is +x (a sign error would address ion N-1-i instead of ion i). Check on the camera
+# by displaying single spots at (+50e-6, 0.0) and (-50e-6, 0.0).
+
+
+def make_fp_dmd(periodicity=PERIODICITY, negative_order=NEGATIVE_ORDER):
+    """pySLM2 model of the FP hologram region: 1600 x 1960 mirrors, 7.56 um pitch.
+
+    Uses pySLM2.DLP9000_FP when the installed pySLM2 has it, otherwise builds the same geometry
+    from the DMD base class (as _make_fp_dmd in the Stage 3 reference launcher does).
+    """
+    if not PYSLM2_AVAILABLE:
+        raise RuntimeError("pySLM2 not available. Cannot compute holograms.")
+    cls = getattr(pySLM2, "DLP9000_FP", None)
+    if cls is not None:
+        dmd = cls(WAVELENGTH, FOCAL_LENGTH, periodicity, THETA, negative_order=negative_order)
+    else:
+        dmd = DMD(WAVELENGTH, FOCAL_LENGTH, periodicity, THETA, FP_NX, DMD_NY, PIXEL_PITCH,
+                  negative_order=negative_order)
+    if tuple(dmd.dmd_state.shape) != FP_SHAPE:
+        raise RuntimeError(f"FP DMD model shape {dmd.dmd_state.shape} != expected {FP_SHAPE}")
+    return dmd
+
+
+def embed_fp(fp_state):
+    """Place a 1600 x 1960 FP hologram in columns 0:1960 of an all-OFF 1600 x 2560 frame."""
+    fp_state = np.asarray(fp_state, dtype=bool)
+    if fp_state.shape != FP_SHAPE:
+        raise ValueError(f"FP hologram has shape {fp_state.shape}, expected {FP_SHAPE}")
+    frame = np.zeros((DMD_NY, DMD_NX), dtype=bool)
+    frame[:, :FP_NX] = fp_state
+    return frame
 
 try:
     import PySpin
@@ -84,6 +154,33 @@ DEFAULT_LOG_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "logs
 # match the standard installer location. Override with --alp-lib-dir or ALP_LIB_DIR.
 DEFAULT_ALP_LIB_DIR = os.environ.get("ALP_LIB_DIR",
                                      r"C:\Program Files\ALP-4.3\ALP-4.3 API")
+
+# Aberration maps loaded at startup (phi0, phi1, phi2; each (1600, 1960), radians). A local path:
+# the service runs as SYSTEM and cannot see mapped drives. Override with --aberration-dir or
+# DMD_ABERRATION_DIR; --no-default-maps starts without maps (load them later over RPC).
+DEFAULT_ABERRATION_DIR = os.environ.get("DMD_ABERRATION_DIR",
+                                        r"C:\Users\qiti\Desktop\DMD\aberration_maps")
+DEFAULT_ABERRATION_FILES = ("Phi0_V0_unaltered_phase_FP_rad.npy",
+                            "phi_first_FP_rad.npy",
+                            "Phi2_PostTightening_Exclude_Ghosts_H650_V1_FP_rad.npy")
+
+
+def load_default_aberration_maps(server, directory=DEFAULT_ABERRATION_DIR,
+                                 files=DEFAULT_ABERRATION_FILES):
+    """Load phi0, phi1, phi2 from `directory` into `server` at startup. Returns True on success.
+
+    A missing or invalid map is logged as an error and the server starts without maps
+    (holograms then fail until load_aberration_maps is called), so ARTIQ can still connect.
+    """
+    paths = [os.path.join(directory, f) for f in files]
+    try:
+        server.load_aberration_maps(*paths)
+    except Exception as e:
+        logger.error("Default aberration maps NOT loaded from %s: %s. Holograms need "
+                     "load_aberration_maps() before use.", directory, e)
+        return False
+    logger.info("Default aberration maps loaded from %s", directory)
+    return True
 
 # RPC methods polled often; logged at DEBUG so they don't flood the log.
 _QUIET_RPC_METHODS = {"ping", "get_status", "get_frame_counter",
@@ -317,7 +414,8 @@ class HologramCache:
 
     def _make_key(self, positions, beam_waist, method, aberration_hash, params=()):
         # params: the method parameters that change the hologram (e.g. N for "ifta", r for
-        # "random", double_pass), so different settings never return each other's frames.
+        # "random"), so different settings never return each other's frames. aberration_hash
+        # also encodes the double-pass convention and the FP geometry.
         pos_tuple = tuple(sorted(tuple(p) for p in positions))
         return (pos_tuple, beam_waist, method, aberration_hash, tuple(params))
 
@@ -355,56 +453,45 @@ class HologramCache:
 # Secondary Grating Generator
 # ==========================================
 
-class SecondaryGratingGenerator:
-    """Generates a secondary grating pattern for crosstalk suppression."""
+def secondary_grating_window(center_row, width, center_col, length):
+    """Row and column slices of the secondary-grating window; it must lie inside the FP hologram."""
+    r0 = int(center_row) - int(width) // 2
+    r1 = r0 + int(width)
+    c0, c1 = int(center_col) - int(length), int(center_col) + int(length)
+    if not (0 <= r0 < r1 <= DMD_NY and 0 <= c0 < c1 <= FP_NX):
+        raise ValueError(
+            f"secondary grating window rows {r0}:{r1}, columns {c0}:{c1} must lie inside the FP "
+            f"hologram region (rows 0:{DMD_NY}, columns 0:{FP_NX})")
+    return slice(r0, r1), slice(c0, c1)
 
-    def __init__(self, focal_length, amplitude, periodicity, negative_order,
-                 phase_in, phase_out, center_row, width, center_col, length):
-        self.focal_length = focal_length
+
+class SecondaryGratingGenerator:
+    """Secondary grating for crosstalk suppression, inside the FP hologram region.
+
+    phase_in is the same double-pass aberration phase as the main hologram (1600 x 1960).
+    generate() returns a 1600 x 1960 bool array that is OFF outside the window.
+    """
+
+    def __init__(self, amplitude, periodicity, phase_in, phase_out,
+                 center_row, width, center_col, length, negative_order=NEGATIVE_ORDER):
         self.amplitude = amplitude
         self.periodicity = periodicity
         self.negative_order = negative_order
         self.phase_in = phase_in
         self.phase_out = phase_out
-        self.center_row = center_row
-        self.width = width
-        self.center_col = center_col
-        self.length = length
+        self.rows, self.cols = secondary_grating_window(center_row, width, center_col, length)
 
     def generate(self):
-        """Compute the secondary grating binary state."""
-        if not PYSLM2_AVAILABLE:
-            raise RuntimeError("pySLM2 not available for secondary grating generation")
-
-        dmd = DLP9000(
-            wavelength=369e-9,
-            focal_length=self.focal_length,
-            periodicity=self.periodicity,
-            theta=-np.pi / 4,
-            negative_order=self.negative_order
-        )
-        dmd.set_dmd_state_off()
+        """Compute the secondary grating binary state (FP region, 1600 x 1960)."""
+        dmd = make_fp_dmd(periodicity=self.periodicity, negative_order=self.negative_order)
         dmd.set_dmd_grating_state(
             amp=self.amplitude,
             phase_in=self.phase_in,
             phase_out=self.phase_out,
             method='random'
         )
-
-        # Extract only the rectangular window region
-        a, d, b, l = self.center_row, self.width, self.center_col, self.length
-        if d % 2 != 0:
-            slit = dmd.dmd_state[a - d // 2: a + d // 2 + 1, b - l: b + l].copy()
-        else:
-            slit = dmd.dmd_state[a - d // 2: a + d // 2, b - l: b + l].copy()
-
-        # Create clean output with only the secondary grating region
-        output = np.zeros((1600, 2560), dtype=bool)
-        if d % 2 != 0:
-            output[a - d // 2: a + d // 2 + 1, b - l: b + l] = slit
-        else:
-            output[a - d // 2: a + d // 2, b - l: b + l] = slit
-
+        output = np.zeros(FP_SHAPE, dtype=bool)
+        output[self.rows, self.cols] = dmd.dmd_state[self.rows, self.cols]
         return output
 
 
@@ -421,10 +508,10 @@ class DMDServer:
     """
 
     MAX_UINT8 = 255
-    WAVELENGTH = 369e-9
-    DEFAULT_FOCAL_LENGTH = 250e-3
-    DEFAULT_PERIODICITY = 4
-    DEFAULT_THETA = -np.pi / 4
+    WAVELENGTH = WAVELENGTH
+    DEFAULT_FOCAL_LENGTH = FOCAL_LENGTH
+    DEFAULT_PERIODICITY = PERIODICITY
+    DEFAULT_THETA = THETA
 
     def __init__(self, alp_lib_dir=DEFAULT_ALP_LIB_DIR):
         self._alp_lib_dir = alp_lib_dir
@@ -441,8 +528,11 @@ class DMDServer:
         self._phi_zeroth = None
         self._phi_first = None
         self._phi_second = None
+        self._aberration = None        # -phi0 - phi1 + phi2, float32, 1600 x 1960
+        self._input_profile = None     # exp(1j * aberration), complex64, 1600 x 1960
         self._aberration_hash = None
         self._aberration_paths = {}
+        self._fp_dmd = None            # pySLM2 FP model, built on first use
 
         # Secondary grating config
         self._secondary_grating_config = None
@@ -458,7 +548,7 @@ class DMDServer:
 
         # ALP hardware
         self._alp = None
-        self._resolution = (2560, 1600)  # (Nx, Ny)
+        self._resolution = (DMD_NX, DMD_NY)  # (Nx, Ny)
         self._memory_capacity = 0
 
         # Initialize hardware
@@ -473,7 +563,7 @@ class DMDServer:
         if not ALP_AVAILABLE:
             logger.warning("ALP4lib not available. Running in SIMULATION mode "
                            "(no ALP calls will be made).")
-            self._resolution = (2560, 1600)
+            self._resolution = (DMD_NX, DMD_NY)
             self._memory_capacity = 16000
             return
 
@@ -489,6 +579,9 @@ class DMDServer:
 
             logger.info("ALP board initialized: %dx%d, %d frames available",
                         nx, ny, self._memory_capacity)
+            if (nx, ny) != (DMD_NX, DMD_NY):
+                logger.error("ALP reports %dx%d mirrors, but holograms are built for %dx%d; "
+                             "hologram frames will be refused.", nx, ny, DMD_NX, DMD_NY)
 
         except Exception as e:
             raise RuntimeError(
@@ -526,6 +619,10 @@ class DMDServer:
             "controller": "Vialux ALP 4.3",
             "wavelength_nm": 369,
             "focal_length_mm": 250,
+            "double_pass": True,
+            "hologram_model_shape": list(FP_SHAPE),
+            "hologram_columns": [0, FP_NX],
+            "ip1_columns": [IP1_COL_START, DMD_NX],
         }
 
     def get_memory_status(self):
@@ -549,7 +646,9 @@ class DMDServer:
             "flut_entries": self._flut_entries,
             "frame_counter": self._frame_counter,
             "hardware_connected": self._alp is not None,
-            "aberration_loaded": self._phi_zeroth is not None,
+            "aberration_loaded": self._aberration is not None,
+            "phi_second_loaded": self._phi_second is not None,
+            "aberration_convention": ABERRATION_CONVENTION,
             "secondary_grating_enabled": self._secondary_grating_config is not None,
             "double_pass_pupil_enabled": self._pupil_config is not None,
             "cache_entries": self._cache.entries,
@@ -594,18 +693,14 @@ class DMDServer:
     # ==========================================
 
     def display_static(self, dmd_state=None):
-        """Display a single static frame (alignment mode)."""
+        """Display a single static frame (alignment mode). dmd_state: a full 1600 x 2560 frame
+        (packed or not); None shows the OFF frame. The frame is shown as given: no pupil is added."""
+        dmd_state = self._off_state() if dmd_state is None else self._check_frame(unpack_frame(dmd_state))
         if self._alp is None:
             self._mode = "displaying"
             return True
 
         self._cleanup_sequence()
-
-        if dmd_state is None:
-            dmd_state = np.zeros((self._resolution[1], self._resolution[0]), dtype=bool)
-        else:
-            dmd_state = unpack_frame(dmd_state)
-
         self._alp.SeqAlloc(nbImg=1, bitDepth=1)
         self._alp.SeqControl(ALP_BIN_MODE, ALP_BIN_UNINTERRUPTED)
         self._alp.SeqPut(imgData=dmd_state.astype(np.uint8) * self.MAX_UINT8)
@@ -636,64 +731,88 @@ class DMDServer:
     # ==========================================
 
     def load_aberration_maps(self, phi_zeroth_path, phi_first_path, phi_second_path=None):
-        """Load aberration phase maps from disk."""
-        if not os.path.exists(phi_zeroth_path):
-            raise FileNotFoundError(f"phi_zeroth not found: {phi_zeroth_path}")
-        if not os.path.exists(phi_first_path):
-            raise FileNotFoundError(f"phi_first not found: {phi_first_path}")
-        if phi_second_path and not os.path.exists(phi_second_path):
-            raise FileNotFoundError(f"phi_second not found: {phi_second_path}")
+        """
+        Load the aberration phase maps (radians, .npy) from local paths on the server PC.
 
-        self._phi_zeroth = np.load(phi_zeroth_path)
-        self._phi_first = np.load(phi_first_path)
-        self._phi_second = np.load(phi_second_path) if phi_second_path else None
-
-        self._aberration_paths = {
-            "phi_zeroth": phi_zeroth_path,
-            "phi_first": phi_first_path,
-            "phi_second": phi_second_path,
-        }
-        self._aberration_hash = self._compute_aberration_hash()
-        self._cache.clear()
-
-        logger.info("Aberration maps loaded. Hash: %s", self._aberration_hash[:8])
+        Every map must have shape (1600, 1960): the FP hologram region, columns 0:1960. The
+        hologram input phase is -phi0 - phi1 + phi2 (double pass). Without phi_second_path,
+        phi2 = 0 and a warning is logged. The server runs as SYSTEM, so use local paths
+        (C:\\...), not mapped drives such as Z:. Nothing changes if any map is rejected.
+        """
+        paths = {"phi_zeroth": phi_zeroth_path, "phi_first": phi_first_path,
+                 "phi_second": phi_second_path or None}
+        maps = {}
+        for name, path in paths.items():
+            if path is None:
+                maps[name] = None
+                continue
+            if not os.path.exists(path):
+                raise FileNotFoundError(f"{name} not found: {path}")
+            maps[name] = np.load(path)
+        self._set_maps(maps["phi_zeroth"], maps["phi_first"], maps["phi_second"], paths)
         return True
 
     def set_aberration_maps(self, phi_zeroth, phi_first, phi_second=None):
-        """Set aberration maps from numpy arrays directly."""
-        self._phi_zeroth = np.asarray(phi_zeroth)
-        self._phi_first = np.asarray(phi_first)
-        self._phi_second = np.asarray(phi_second) if phi_second is not None else None
-        self._aberration_paths = {"phi_zeroth": "memory", "phi_first": "memory", "phi_second": "memory"}
-        self._aberration_hash = self._compute_aberration_hash()
-        self._cache.clear()
+        """Set the aberration maps from arrays (radians, each (1600, 1960)); see load_aberration_maps."""
+        self._set_maps(phi_zeroth, phi_first, phi_second,
+                       {"phi_zeroth": "memory", "phi_first": "memory",
+                        "phi_second": None if phi_second is None else "memory"})
         return True
+
+    @staticmethod
+    def _check_map(name, phi):
+        """Return phi as float32 after checking it is a finite real (1600, 1960) array."""
+        phi = np.asarray(phi)
+        if phi.shape != FP_SHAPE:
+            raise ValueError(
+                f"{name} has shape {phi.shape}; every aberration map must be {FP_SHAPE} "
+                f"(the FP hologram region, columns 0:{FP_NX} of the DMD)")
+        if not np.isrealobj(phi):
+            raise ValueError(f"{name} must be a real phase map in radians, got dtype {phi.dtype}")
+        phi = phi.astype(np.float32)
+        if not np.all(np.isfinite(phi)):
+            raise ValueError(f"{name} contains NaN or infinite values")
+        return phi
+
+    def _set_maps(self, phi_zeroth, phi_first, phi_second, paths):
+        """Check all maps first, then store them, the double-pass input profile and its hash."""
+        phi0 = self._check_map("phi_zeroth", phi_zeroth)
+        phi1 = self._check_map("phi_first", phi_first)
+        phi2 = None if phi_second is None else self._check_map("phi_second", phi_second)
+
+        self._phi_zeroth, self._phi_first, self._phi_second = phi0, phi1, phi2
+        self._aberration_paths = paths
+        aberration = -phi0 - phi1
+        if phi2 is None:
+            logger.warning("phi_second not loaded: using phi2 = 0, input phase = -phi0 - phi1. "
+                           "Load phi_second for the full double-pass correction.")
+        else:
+            aberration = aberration + phi2
+        self._aberration = aberration.astype(np.float32)
+        self._input_profile = np.exp(1j * self._aberration).astype(np.complex64)
+        # The hash covers the convention and the combined phase, so frames from another
+        # convention, geometry or map set are never returned from the cache.
+        self._aberration_hash = hashlib.md5(
+            ABERRATION_CONVENTION.encode() + self._aberration.tobytes()).hexdigest()[:12]
+        self._cache.clear()
+        logger.info("Aberration maps loaded (%s). phi2 %s. Hash: %s", ABERRATION_CONVENTION,
+                    "loaded" if phi2 is not None else "NOT loaded (0)", self._aberration_hash)
 
     def get_aberration_info(self):
         """Return info about loaded aberration maps."""
         info = {
-            "loaded": self._phi_zeroth is not None,
+            "loaded": self._aberration is not None,
             "paths": self._aberration_paths,
             "hash": self._aberration_hash,
+            "convention": ABERRATION_CONVENTION,
+            "expected_shape": list(FP_SHAPE),
         }
-        if self._phi_zeroth is not None:
+        if self._aberration is not None:
             info["phi_zeroth_shape"] = list(self._phi_zeroth.shape)
             info["phi_first_shape"] = list(self._phi_first.shape)
             info["phi_second_shape"] = list(self._phi_second.shape) if self._phi_second is not None else None
+            info["phi_second_loaded"] = self._phi_second is not None
         return info
-
-    def _compute_aberration_hash(self):
-        """Compute MD5 hash of loaded aberration maps for cache keying."""
-        parts = []
-        if self._phi_zeroth is not None:
-            parts.append(self._phi_zeroth.tobytes())
-        if self._phi_first is not None:
-            parts.append(self._phi_first.tobytes())
-        if self._phi_second is not None:
-            parts.append(self._phi_second.tobytes())
-        if not parts:
-            return "none"
-        return hashlib.md5(b"".join(parts)).hexdigest()[:12]
 
     # ==========================================
     # OFF State (all mirrors off)
@@ -728,21 +847,34 @@ class DMDServer:
         return False
 
     def _off_state(self):
-        """Return an all-mirrors-off DMD state (Ny x Nx bool zeros)."""
+        """Return an all-mirrors-off DMD state (Ny x Nx bool zeros, 1600 x 2560)."""
         return np.zeros((self._resolution[1], self._resolution[0]), dtype=bool)
+
+    def _check_frame(self, state):
+        """Raise ValueError unless state is a full (Ny, Nx) = (1600, 2560) frame."""
+        expected = (self._resolution[1], self._resolution[0])
+        if state.shape != expected:
+            raise ValueError(f"DMD frame has shape {state.shape}, expected the full frame {expected}")
+        return state
 
     # ==========================================
     # Task 5: Hologram Computation
     # ==========================================
 
     def compute_hologram(self, positions, beam_waist=15e-6, method="random",
-                         N=None, r=10, double_pass=False, packed=True, s=None):
+                         N=None, r=10, double_pass=True, packed=True, s=None):
         """
-        Compute a binary hologram for the given ion positions.
+        Compute a binary hologram for the given ion positions (always double pass).
+
+        The hologram is computed on a 1600 x 1960 model of the FP region with input phase
+        -phi0 - phi1 + phi2 and placed in columns 0:1960 of the 1600 x 2560 frame. Columns
+        1960:2560 are OFF, except the IP1 pupil (columns 2060:2560) when one is configured with
+        configure_double_pass_pupil. A configured secondary grating is added inside the FP region.
 
         Parameters
         ----------
-        positions : list of (x, y) tuples in meters
+        positions : list of (x, y) tuples in meters, x along the ion chain (the lab's chain axis "Y";
+            send a chain as [(x_i, 0.0), ...]); see "Ion positions" at the top of this file
         beam_waist : float, beam waist in meters
         method : "ifta", "gradient", "random", "v2_fast" or "v2_deep"
             "v2_fast" / "v2_deep" are the unified ion-addressing solvers of pySLM2 (lowest crosstalk;
@@ -752,7 +884,8 @@ class DMDServer:
         N : int, iterations ("ifta", default 2000) or steps ("gradient", default 500); for
             "v2_fast" / "v2_deep" the annealing steps (default 2000 / 3500; normally leave None)
         r : int, random method steepness
-        double_pass : bool, use DLP9000_FP variant
+        double_pass : kept for backward compatibility only. The optics are always double pass,
+            so every hologram uses the double-pass path; double_pass=False is ignored with a warning.
         s : float, target field scale for "ifta" (default 1.0) and "gradient" (default 1.3);
             for "v2_fast" / "v2_deep" leave None (1.3)
         packed : bool
@@ -763,52 +896,54 @@ class DMDServer:
 
         Returns
         -------
-        dmd_state : dict (packed=True) or nested list of bool (packed=False)
+        dmd_state : dict (packed=True) or nested list of bool (packed=False), shape (1600, 2560)
 
         If positions is (None, None) (or [(None, None)]), returns the OFF
         state with all mirrors off.
         """
-        state = self._compute_state(positions, beam_waist, method, N, r, double_pass, s)
+        if not double_pass:
+            logger.warning("compute_hologram(double_pass=False) ignored: the optics are always double "
+                           "pass, so the double-pass hologram (-phi0 - phi1 + phi2) is returned.")
+        state, _ = self._get_state(positions, beam_waist, method, N, r, s)
         return pack_frame(state) if packed else state.tolist()
 
-    def _compute_state(self, positions, beam_waist=15e-6, method="random", N=None, r=10, double_pass=False,
-                       s=None):
-        """Compute (or fetch from the cache) one hologram as an (Ny, Nx) bool array."""
+    def _get_state(self, positions, beam_waist=15e-6, method="random", N=None, r=10, s=None):
+        """
+        One full 1600 x 2560 frame, from the cache or computed. The single hologram path for
+        compute_hologram, prepare_ion_sequence and prepare_flut_sequence.
+
+        Returns (state, source) with source "OFF", "cache-hit" or "computed".
+        """
         N, s = self._method_defaults(method, N, s)
         if self._is_off_frame(positions):
-            return self._off_state()
-
-        if not PYSLM2_AVAILABLE:
-            raise RuntimeError("pySLM2 not available. Cannot compute holograms.")
-
-        if self._phi_zeroth is None or self._phi_first is None:
-            raise RuntimeError("Aberration maps not loaded. Call load_aberration_maps() first.")
-
-        # Check cache
-        params = self._cache_params(method, N, r, double_pass, s)
-        cached = self._cache.get(positions, beam_waist, method, self._aberration_hash, params)
-        if cached is not None:
-            return cached
-
-        # Build input profile with aberration correction
-        if double_pass and self._phi_second is not None:
-            aberration = -self._phi_zeroth - self._phi_first + self._phi_second
-        else:
-            aberration = self._phi_zeroth + self._phi_first
-
-        input_profile = np.exp(1j * aberration)
-
-        # Create DMD model
-        dmd = DLP9000(
-            wavelength=self.WAVELENGTH,
-            focal_length=self.DEFAULT_FOCAL_LENGTH,
-            periodicity=self.DEFAULT_PERIODICITY,
-            theta=self.DEFAULT_THETA,
-            negative_order=True
-        )
-
+            return self._off_state(), "OFF"
         if len(positions) == 0:
             raise ValueError("positions list cannot be empty")
+        if self._input_profile is None:
+            raise RuntimeError("Aberration maps not loaded. Call load_aberration_maps() first.")
+
+        params = self._cache_params(method, N, r, s)
+        cached = self._cache.get(positions, beam_waist, method, self._aberration_hash, params)
+        if cached is not None:
+            return cached, "cache-hit"
+
+        fp_state = self._compute_fp_state(positions, beam_waist, method, N, r, s)
+        if self._secondary_grating_config is not None:
+            fp_state = np.logical_or(fp_state, self._generate_secondary_grating())
+        state = self._full_frame(fp_state)
+        self._cache.put(positions, beam_waist, method, self._aberration_hash, state, params)
+        return state, "computed"
+
+    def _fp_model(self):
+        """The 1600 x 1960 pySLM2 FP model, built once and reused (all solvers overwrite dmd_state)."""
+        if self._fp_dmd is None:
+            self._fp_dmd = make_fp_dmd()
+        return self._fp_dmd
+
+    def _compute_fp_state(self, positions, beam_waist, method, N, r, s):
+        """Run the solver on the FP model; returns a 1600 x 1960 bool array."""
+        dmd = self._fp_model()
+        input_profile = self._input_profile
 
         if method in self.ION_METHODS:
             sites, addressed = self._addressed_sites(positions, beam_waist)
@@ -823,51 +958,30 @@ class DMDServer:
             logger.info("%s hologram: %d of %d sites, %.2f s (phase %.2f, main %.2f, refine %.2f), %d flips",
                         method, len(addressed), len(sites), info["times"]["total"], info["times"]["phase"],
                         info["times"]["main"], info["times"]["refine"], info["flips"])
-            return self._finish_state(dmd.dmd_state.copy(), aberration, positions, beam_waist, method,
-                                      params, double_pass)
-
-        # Build output profile (sum of Gaussians at each position)
-
-        output_profile = HermiteGaussian(
-            -positions[0][0], -positions[0][1], 1, beam_waist, n=0, m=0
-        )
-        for pos in positions[1:]:
-            output_profile = output_profile + HermiteGaussian(
-                -pos[0], -pos[1], 1, beam_waist, n=0, m=0
-            )
-        # Rotate for DMD 45° mounting
-        output_profile = output_profile.rotate(-np.pi / 4)
-
-        # Compute hologram
-        if method in ("ifta", "gradient"):
-            x0, y0 = dmd.first_order_origin
-            signal_window = RectangularWindowRectangle(-x0, -y0, 2000e-6, 500e-6)
-            dmd.calculate_dmd_state(
-                input_profile, output_profile,
-                method=method, signal_window=signal_window, N=N, s=s
-            )
         else:
-            dmd.calculate_dmd_state(
-                input_profile, output_profile,
-                method='random', r=r
-            )
+            # Target: sum of Gaussians at the positions, rotated for the 45 degree DMD mounting
+            # (x along the chain ends up perpendicular to the diffraction-order separation).
+            output_profile = None
+            for pos in positions:
+                spot = HermiteGaussian(-pos[0], -pos[1], 1, beam_waist, n=0, m=0)
+                output_profile = spot if output_profile is None else output_profile + spot
+            output_profile = output_profile.rotate(-np.pi / 4)
 
-        return self._finish_state(dmd.dmd_state.copy(), aberration, positions, beam_waist, method, params,
-                                  double_pass)
+            if method in ("ifta", "gradient"):
+                x0, y0 = dmd.first_order_origin
+                signal_window = RectangularWindowRectangle(-x0, -y0, 2000e-6, 500e-6)
+                dmd.calculate_dmd_state(input_profile, output_profile, method=method,
+                                        signal_window=signal_window, N=N, s=s)
+            else:
+                dmd.calculate_dmd_state(input_profile, output_profile, method="random", r=r)
 
-    def _finish_state(self, state, aberration, positions, beam_waist, method, params, double_pass):
-        """Secondary grating, double-pass pupil and caching, common to all methods."""
-        # Apply secondary grating if configured
-        if self._secondary_grating_config is not None:
-            sg_state = self._generate_secondary_grating(aberration)
-            state = np.logical_or(state, sg_state)
+        return np.array(dmd.dmd_state, dtype=bool, copy=True)
 
-        # Apply double-pass pupil if configured
-        if double_pass and self._pupil_config is not None:
+    def _full_frame(self, fp_state):
+        """FP hologram in columns 0:1960 of a 1600 x 2560 frame, plus the IP1 pupil if configured."""
+        state = embed_fp(fp_state)
+        if self._pupil_config is not None:
             state = self._apply_pupil(state)
-
-        # Cache the result
-        self._cache.put(positions, beam_waist, method, self._aberration_hash, state, params)
         return state
 
     # ==========================================
@@ -878,7 +992,8 @@ class DMDServer:
         """
         Set every ion site of the chain, addressed or not, as a list of (x, y) in meters.
 
-        Same coordinates as the positions given to compute_hologram (before the 45 degree
+        Same coordinates as the positions given to compute_hologram: x along the ion chain (the
+        lab's chain axis "Y"), so a chain is [(x_i, 0.0), ...] (before the 45 degree
         rotation). "v2_fast" and "v2_deep" keep these sites dark except the addressed ones,
         so all sites must be listed. Pass None to clear.
         """
@@ -938,14 +1053,18 @@ class DMDServer:
         return N, s
 
     @classmethod
-    def _cache_params(cls, method, N, r, double_pass, s=None):
-        """Method parameters that change the hologram (part of the cache key)."""
+    def _cache_params(cls, method, N, r, s=None):
+        """Method parameters that change the hologram (part of the cache key).
+
+        The double-pass convention and FP geometry are in the aberration hash, the other part of
+        the key; the pupil and secondary-grating settings clear the cache when they change.
+        """
         N, s = cls._method_defaults(method, N, s)
         if method in cls.METHOD_DEFAULTS:
-            return (int(N), float(s), bool(double_pass))
+            return (int(N), float(s))
         if method in cls.ION_METHODS:
-            return (N, s, bool(double_pass))
-        return (float(r), bool(double_pass))
+            return (N, s)
+        return (float(r),)
 
     # ==========================================
     # Task 6: Cache Management
@@ -981,7 +1100,7 @@ class DMDServer:
             or packed frames from pack_frame / compute_hologram (recommended over RPC:
             a list of unpacked frames exceeds sipyco's 4 MB request limit)
         """
-        dmd_states = [unpack_frame(s) for s in dmd_states]
+        dmd_states = [self._check_frame(unpack_frame(s)) for s in dmd_states]
         n_frames = len(dmd_states)
 
         # Remember a short label per loaded frame for FLUT logging.
@@ -1141,27 +1260,20 @@ class DMDServer:
         """
         Build one DMD state per entry of ion_positions_list and log a frame table.
 
+        Every frame goes through _get_state, the same double-pass path as compute_hologram.
         Returns (states, sources); sources[i] is "OFF", "cache-hit" or "computed".
         """
         states = []
         sources = []
         for positions in ion_positions_list:
-            if self._is_off_frame(positions):
-                states.append(self._off_state())
-                sources.append("OFF")
-                continue
-            params = self._cache_params(method, N, r, False, s)
-            cached = self._cache.get(positions, beam_waist, method, self._aberration_hash, params)
-            if cached is not None:
-                states.append(cached)
-                sources.append("cache-hit")
-            else:
-                states.append(self._compute_state(positions, beam_waist=beam_waist, method=method, N=N, r=r,
-                                                  s=s))
-                sources.append("computed")
+            state, source = self._get_state(positions, beam_waist, method, N, r, s)
+            states.append(state)
+            sources.append(source)
 
-        logger.info("Frame table (%d frames, beam_waist=%.3g m, method=%s, aberration=%s):",
-                    len(states), beam_waist, method, self._aberration_hash)
+        logger.info("Frame table (%d frames, beam_waist=%.3g m, method=%s, aberration=%s, %s, phi2 %s, "
+                    "IP1 pupil %s):", len(states), beam_waist, method, self._aberration_hash,
+                    ABERRATION_CONVENTION, "loaded" if self._phi_second is not None else "NOT loaded (0)",
+                    "on" if self._pupil_config is not None else "off")
         for i, (positions, state, source) in enumerate(zip(ion_positions_list, states, sources)):
             if source == "OFF":
                 pos_str = "(None, None) -> all mirrors off"
@@ -1184,12 +1296,14 @@ class DMDServer:
         method : "ifta", "gradient", "random", "v2_fast" or "v2_deep" (N, r and s as for
             compute_hologram; the v2 methods need set_ion_sites() first)
 
+        Every frame is the double-pass hologram of compute_hologram (FP region columns 0:1960,
+        input phase -phi0 - phi1 + phi2, IP1 pupil when configured).
+
         Returns
         -------
         dict with n_frames, n_off_frames, prep_time_seconds, cache_hits, cache_misses
         """
         t_start = time.time()
-        states = []
         states, sources = self._build_frames(
             ion_positions_list, beam_waist, method, N, r, s
         )
@@ -1222,7 +1336,7 @@ class DMDServer:
             An entry of (None, None) (or [(None, None)]) gives an OFF frame
             with all mirrors off; reference its index in playback_order.
         playback_order : list of int indices into ion_positions_list
-        method, N, r, s : as for compute_hologram
+        method, N, r, s : as for compute_hologram (every frame is double pass, as there)
         """
         t_start = time.time()
 
@@ -1265,16 +1379,15 @@ class DMDServer:
         position_offset : float, target position offset in meters from first-order
         window_length : int, half-length of grating window in pixels
         window_width : int, width of grating window in pixels
+        center_row, center_col : window centre; the window must lie inside the FP hologram
+            region (rows 0:1600, columns 0:1960). It is added to every hologram, with the same
+            double-pass input phase.
         """
-        # Calculate periodicity from position offset
-        periodicity = (
-            np.cos(np.pi / 4) * self.WAVELENGTH * self.DEFAULT_FOCAL_LENGTH
-        ) / (position_offset * 7.56e-6)
-
+        secondary_grating_window(center_row, window_width, center_col, window_length)
         self._secondary_grating_config = {
             "phase": phase,
             "amplitude": amplitude,
-            "periodicity": periodicity,
+            "periodicity": self._secondary_periodicity(position_offset),
             "position_offset": position_offset,
             "window_length": window_length,
             "window_width": window_width,
@@ -1298,57 +1411,45 @@ class DMDServer:
         """
         Generate a sequence scanning secondary grating phase from 0 to 4π.
 
-        Returns the sequence upload result.
+        Each frame holds only the secondary grating (no main hologram), computed in the FP
+        region with the double-pass input phase -phi0 - phi1 + phi2, plus the IP1 pupil when
+        configured. Returns the sequence upload result.
         """
-        if self._phi_zeroth is None:
+        if self._aberration is None:
             raise RuntimeError("Aberration maps not loaded.")
         if position_offset is None:
             raise ValueError("position_offset is required.")
 
-        phases = np.linspace(0, 4 * np.pi, phase_steps)
+        periodicity = self._secondary_periodicity(position_offset)
         states = []
-
-        aberration = self._phi_zeroth + self._phi_first
-
-        periodicity = (
-            np.cos(np.pi / 4) * self.WAVELENGTH * self.DEFAULT_FOCAL_LENGTH
-        ) / (position_offset * 7.56e-6)
-
-        # Compute base hologram (primary grating only)
-        # Temporarily disable secondary grating for base
-        saved_config = self._secondary_grating_config
-        self._secondary_grating_config = None
-
-        for phase in phases:
+        for phase in np.linspace(0, 4 * np.pi, phase_steps):
             sg = SecondaryGratingGenerator(
-                focal_length=self.DEFAULT_FOCAL_LENGTH,
                 amplitude=amplitude,
                 periodicity=periodicity,
-                negative_order=True,
-                phase_in=aberration,
+                phase_in=self._aberration,
                 phase_out=phase,
                 center_row=center_row,
                 width=window_width,
                 center_col=center_col,
                 length=window_length,
             )
-            sg_state = sg.generate()
-            states.append(sg_state)
-
-        self._secondary_grating_config = saved_config
+            states.append(self._full_frame(sg.generate()))
 
         # Upload as triggered sequence
         return self.upload_sequence(states)
 
-    def _generate_secondary_grating(self, aberration):
-        """Generate secondary grating state from current config."""
+    def _secondary_periodicity(self, position_offset):
+        """Grating period in pixels that shifts the beam by position_offset (meters)."""
+        return (np.cos(np.pi / 4) * self.WAVELENGTH * self.DEFAULT_FOCAL_LENGTH) / (
+            position_offset * PIXEL_PITCH)
+
+    def _generate_secondary_grating(self):
+        """Secondary grating (FP region, 1600 x 1960) from the current config and maps."""
         cfg = self._secondary_grating_config
         sg = SecondaryGratingGenerator(
-            focal_length=self.DEFAULT_FOCAL_LENGTH,
             amplitude=cfg["amplitude"],
             periodicity=cfg["periodicity"],
-            negative_order=True,
-            phase_in=aberration,
+            phase_in=self._aberration,
             phase_out=cfg["phase"],
             center_row=cfg["center_row"],
             width=cfg["window_width"],
@@ -1363,7 +1464,10 @@ class DMDServer:
 
     def configure_double_pass_pupil(self, center_row, center_col, radius):
         """
-        Configure the IP1 pupil for double-pass mode.
+        Configure the IP1 pupil (columns 2060-2560) of the double-pass optics.
+
+        Once configured, the pupil is part of every hologram frame (compute_hologram,
+        prepare_ion_sequence, prepare_flut_sequence). Without it the IP1 columns stay OFF.
 
         Parameters
         ----------
@@ -1371,9 +1475,9 @@ class DMDServer:
         center_col : int, column center (must be in range 2060–2560)
         radius : int, pupil radius in pixels
         """
-        if center_col < 2060 or center_col > 2560:
+        if center_col < IP1_COL_START or center_col > DMD_NX:
             raise ValueError(
-                f"center_col must be in range [2060, 2560], got {center_col}"
+                f"center_col must be in range [{IP1_COL_START}, {DMD_NX}], got {center_col}"
             )
         self._pupil_config = {
             "center_row": center_row,
@@ -1395,21 +1499,11 @@ class DMDServer:
         if cfg is None:
             return state
 
-        # Create circular mask for the IP1 region (columns 2060–2560)
-        ny, nx = state.shape
-        rows = np.arange(ny)
-        cols = np.arange(2060, min(2560, nx))
-        rr, cc = np.meshgrid(rows, cols, indexing='ij')
-
-        dist = np.sqrt(
-            (rr - cfg["center_row"]) ** 2 + (cc - cfg["center_col"]) ** 2
-        )
-        mask = dist <= cfg["radius"]
-
-        # Set IP1 region: within pupil = ON, outside = OFF
-        state[:, 2060:2560] = 0
-        state[:, 2060:2560][:, :mask.shape[1]] = mask
-
+        # Circular mask over the IP1 columns: inside the pupil ON, outside OFF
+        rr, cc = np.meshgrid(np.arange(state.shape[0]), np.arange(IP1_COL_START, state.shape[1]),
+                             indexing='ij')
+        state[:, IP1_COL_START:] = (rr - cfg["center_row"]) ** 2 + (cc - cfg["center_col"]) ** 2 \
+            <= cfg["radius"] ** 2
         return state
 
     # ==========================================
@@ -1448,7 +1542,7 @@ class DMDServer:
         cam.BeginAcquisition()
 
         # Off state
-        off_state = np.zeros((self._resolution[1], self._resolution[0]), dtype=bool)
+        off_state = self._off_state()
 
         results = {}
         try:
@@ -1517,6 +1611,12 @@ def get_argparser():
     parser.add_argument("--alp-lib-dir", type=str, default=DEFAULT_ALP_LIB_DIR,
                         help="Folder containing x64\\alp4395.dll "
                              "(default: $ALP_LIB_DIR or %(default)s)")
+    parser.add_argument("--aberration-dir", type=str, default=DEFAULT_ABERRATION_DIR,
+                        help="Folder with the aberration maps loaded at startup: "
+                             + ", ".join(DEFAULT_ABERRATION_FILES)
+                             + " (default: $DMD_ABERRATION_DIR or %(default)s)")
+    parser.add_argument("--no-default-maps", action="store_true",
+                        help="Start without loading the aberration maps")
     parser.add_argument("-v", "--verbose", action="store_true",
                         help="Also log polling calls (ping, get_status, ...) and internal calls")
     return parser
@@ -1543,6 +1643,8 @@ def main():
         ALP_AVAILABLE = False
 
     server = DMDServer(alp_lib_dir=args.alp_lib_dir)
+    if not args.no_default_maps:
+        load_default_aberration_maps(server, args.aberration_dir)
 
     info = server.get_device_info()
     logger.info("Hardware:   %s", "CONNECTED" if info["hardware_connected"] else "SIMULATION")

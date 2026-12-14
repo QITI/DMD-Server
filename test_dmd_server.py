@@ -1,11 +1,16 @@
 """
 Integration test for the DMD NDSP Server.
 
-Run the server first:
-    python dmd_server.py --port 12345 --simulation
+Run the server first (12345 is the production server on the lab PC, so use another port):
+    python dmd_server.py --port 12346 --simulation
 
 Then run this test (on the same machine: aberration maps are loaded from temporary files):
-    python test_dmd_server.py [--host localhost] [--port 12345]
+    python test_dmd_server.py [--host localhost] [--port 12346] [--maps-dir DIR]
+
+--maps-dir: also load the measured maps Phi0/phi_first/Phi2 *_FP_rad.npy from DIR at the end.
+
+The optics are always double pass: every hologram frame is 1600 x 2560 with ON mirrors only in
+the FP hologram columns 0:1960, plus the IP1 pupil (columns 2060:2560) when one is configured.
 
 Frames are sent packed (8 mirrors per byte, see pack_frame in dmd_server.py); unpacked
 frames as nested lists exceed sipyco's 4 MB request limit.
@@ -16,8 +21,12 @@ import os
 import tempfile
 import time
 import numpy as np
-import time
 from sipyco.pc_rpc import Client
+
+FULL_SHAPE = (1600, 2560)
+FP_SHAPE = (1600, 1960)   # aberration maps and FP hologram model
+FP_COLS = 1960
+IP1_COL = 2060
 
 
 def pack_frame(state):
@@ -30,6 +39,27 @@ def unpack_frame(frame):
     shape = tuple(frame["shape"])
     return np.unpackbits(np.asarray(frame["bits"], dtype=np.uint8),
                          count=shape[0] * shape[1]).reshape(shape).astype(bool)
+
+
+def assert_double_pass_layout(state, pupil=False):
+    """Full frame, ON mirrors only in columns 0:1960 (and in the IP1 pupil if configured)."""
+    assert state.shape == FULL_SHAPE, state.shape
+    assert state[:, :FP_COLS].any(), "no ON mirrors in the FP hologram region"
+    assert not state[:, FP_COLS:IP1_COL].any(), "ON mirrors in the guard band 1960:2060"
+    if pupil:
+        assert state[:, IP1_COL:].any(), "IP1 pupil missing"
+    else:
+        assert not state[:, IP1_COL:].any(), "ON mirrors in IP1 without a pupil"
+
+
+def expect_error(func, text):
+    """Call func, require an exception whose message contains text."""
+    try:
+        func()
+    except Exception as e:
+        assert text in str(e), e
+        return str(e)
+    raise AssertionError(f"expected an error containing {text!r}")
 
 
 def test_connectivity(dmd):
@@ -76,6 +106,8 @@ def test_static_display(dmd):
     state[700:900, 1200:1400] = True  # center block
     dmd.display_static(pack_frame(state))
     print("  ✓ display_static(pattern) accepted")
+    msg = expect_error(lambda: dmd.display_static(pack_frame(np.zeros(FP_SHAPE, dtype=bool))), "full frame")
+    print(f"  ✓ a 1600x1960 frame is refused: {msg}")
 
     # Halt
     dmd.halt()
@@ -88,17 +120,35 @@ def test_aberration_maps(dmd):
     """Test aberration map management."""
     print("\n[TEST] Aberration Maps...")
 
-    # Fake aberration maps, loaded from files (full float maps exceed the 4 MB request limit)
+    # Fake FP aberration maps, loaded from files (full float maps exceed the 4 MB request limit)
     d = tempfile.mkdtemp(prefix="dmd_test_")
-    np.save(os.path.join(d, "phi0.npy"), 0.1 * np.random.randn(1600, 2560))
-    np.save(os.path.join(d, "phi1.npy"), np.zeros((1600, 2560)))
-    dmd.load_aberration_maps(os.path.join(d, "phi0.npy"), os.path.join(d, "phi1.npy"))
+    paths = [os.path.join(d, f"phi{k}.npy") for k in range(3)]
+    np.save(paths[0], (0.1 * np.random.randn(*FP_SHAPE)).astype(np.float32))
+    np.save(paths[1], np.zeros(FP_SHAPE, dtype=np.float32))
+    np.save(paths[2], np.zeros(FP_SHAPE, dtype=np.float32))
+    bad = os.path.join(d, "phi_full.npy")
+    np.save(bad, np.zeros(FULL_SHAPE, dtype=np.float32))
 
+    dmd.load_aberration_maps(paths[0], paths[1])          # phi2 missing -> 0, with a warning
     info = dmd.get_aberration_info()
-    assert info['loaded'] == True
-    assert info['phi_zeroth_shape'] == [1600, 2560]
-    print(f"  Aberration hash: {info['hash']}")
-    print("  ✓ set_aberration_maps() accepted")
+    assert info['loaded'] and info['phi_second_loaded'] is False
+    hash_no_phi2 = info['hash']
+    print("  ✓ load without phi_second accepted (phi2 = 0)")
+
+    dmd.load_aberration_maps(*paths)
+    info = dmd.get_aberration_info()
+    assert info['loaded'] == True and info['phi_second_loaded'] is True
+    assert info['phi_zeroth_shape'] == info['phi_first_shape'] == info['phi_second_shape'] == list(FP_SHAPE)
+    assert "-phi0 - phi1 + phi2" in info['convention']
+    assert info['hash'] == hash_no_phi2, "phi2 = 0 loaded or not gives the same phase"
+    print(f"  Aberration hash: {info['hash']}, convention: {info['convention']}")
+    print("  ✓ load_aberration_maps(phi0, phi1, phi2) accepted with shape (1600, 1960)")
+
+    for args in [(bad, paths[1], paths[2]), (paths[0], bad), (paths[0], paths[1], bad)]:
+        msg = expect_error(lambda: dmd.load_aberration_maps(*args), "(1600, 1960)")
+    print(f"  ✓ a (1600, 2560) map is refused: {msg}")
+    assert dmd.get_aberration_info()['hash'] == info['hash'], "a refused load must not change the maps"
+    print("  ✓ the loaded maps are unchanged after a refused load")
 
 
 def test_cache(dmd):
@@ -120,8 +170,14 @@ def test_holograms_from_positions(dmd):
     t = time.time()
     frame = dmd.compute_hologram([(0.0, 0.0)], method="random")
     state = unpack_frame(frame)
-    assert state.shape == (1600, 2560) and state.any()
+    assert_double_pass_layout(state)
     print(f"  ✓ compute_hologram (packed) -> {state.shape}, {100 * state.mean():.2f}% on, {time.time() - t:.2f}s")
+    legacy = unpack_frame(dmd.compute_hologram([(0.0, 0.0)], method="random", double_pass=False))
+    assert np.array_equal(legacy, state), "double_pass=False must give the same double-pass frame"
+    print("  ✓ double_pass=False is ignored (same double-pass frame)")
+    state = unpack_frame(dmd.compute_hologram([(0.0, 0.0)], method="ifta", N=200))
+    assert_double_pass_layout(state)
+    print(f"  ✓ compute_hologram(ifta, N=200) -> FP columns only, {100 * state.mean():.2f}% on")
     seq = [[(0.0, 0.0)], [(-50e-6, 0.0), (50e-6, 0.0)], [(None, None)]]
     r = dmd.prepare_ion_sequence(seq, method="ifta", N=200)
     assert r["n_frames"] == 3 and r["n_off_frames"] == 1
@@ -132,13 +188,17 @@ def test_holograms_from_positions(dmd):
     t = time.time()
     frame = dmd.compute_hologram([(0.0, 0.0)], method="gradient", N=100)
     state = unpack_frame(frame)
-    assert state.shape == (1600, 2560) and state.any()
+    assert_double_pass_layout(state)
     print(f"  ✓ compute_hologram(gradient, N=100) -> {100 * state.mean():.2f}% on, {time.time() - t:.2f}s")
     r = dmd.prepare_ion_sequence([[(0.0, 0.0)]], method="gradient", N=100)
     assert r["cache_hits"] == 1
     r = dmd.prepare_ion_sequence([[(0.0, 0.0)]], method="gradient", N=100, s=1.0)
     assert r["cache_misses"] == 1, "s is part of the cache key"
     print(f"  ✓ gradient frames cached per (N, s) -> {r}")
+    r = dmd.prepare_flut_sequence([[(0.0, 0.0)], [(50e-6, 0.0)], (None, None)], [0, 1, 2, 1, 0],
+                                  method="random")
+    assert r["n_unique_frames"] == 3 and r["n_off_frames"] == 1 and r["flut_entries"] == 5
+    print(f"  ✓ prepare_flut_sequence(2 positions + (None, None)) -> {r}")
     dmd.halt()
 
 
@@ -159,7 +219,7 @@ def test_v2_holograms(dmd):
     for method in ("v2_fast", "v2_deep"):
         t = time.time()
         state = unpack_frame(dmd.compute_hologram(addressed, method=method))
-        assert state.shape == (1600, 2560) and state.any()
+        assert_double_pass_layout(state)
         print(f"  ✓ compute_hologram({method}, 3 of 9) -> {100 * state.mean():.2f}% on, {time.time() - t:.2f}s")
     seq = [[sites[4]], addressed, [(None, None)]]
     r = dmd.prepare_ion_sequence(seq, method="v2_fast")
@@ -241,6 +301,13 @@ def test_secondary_grating(dmd):
     )
     print(f"  Config: periodicity={config['periodicity']:.2f}")
     print("  ✓ configure_secondary_grating() accepted")
+    state = unpack_frame(dmd.compute_hologram([(0.0, 0.0)], method="random"))
+    assert_double_pass_layout(state)
+    assert state[799:802, 780:1180].any(), "secondary grating missing from its window"
+    print("  ✓ hologram + secondary grating stays in FP columns 0:1960")
+    msg = expect_error(lambda: dmd.configure_secondary_grating(np.pi, 0.7, 36e-6, window_length=400,
+                                                               center_col=1800), "FP hologram region")
+    print(f"  ✓ a window crossing column 1960 is refused: {msg}")
 
     dmd.disable_secondary_grating()
     status = dmd.get_status()
@@ -259,6 +326,16 @@ def test_double_pass_pupil(dmd):
     )
     print(f"  Config: {config}")
     print("  ✓ configure_double_pass_pupil() accepted")
+    state = unpack_frame(dmd.compute_hologram([(0.0, 0.0)], method="random"))
+    assert_double_pass_layout(state, pupil=True)
+    ip1 = state[:, IP1_COL:]
+    rows, cols = np.nonzero(ip1)
+    assert ((rows - 800) ** 2 + (cols + IP1_COL - 2300) ** 2 <= 100 ** 2).all()
+    assert abs(ip1.sum() - np.pi * 100 ** 2) < 0.02 * np.pi * 100 ** 2
+    print(f"  ✓ hologram frame carries the IP1 pupil ({ip1.sum()} mirrors) and nothing in 1960:2060")
+    r = dmd.prepare_ion_sequence([[(0.0, 0.0)], (None, None)], method="random")
+    assert r["cache_hits"] == 1 and r["n_off_frames"] == 1
+    print(f"  ✓ prepare_ion_sequence uses the same double-pass frame -> {r}")
 
     # Test invalid column
     try:
@@ -268,7 +345,22 @@ def test_double_pass_pupil(dmd):
         print(f"  ✓ Invalid column correctly rejected: {e}")
 
     dmd.disable_double_pass_pupil()
-    print("  ✓ disable_double_pass_pupil() works")
+    assert_double_pass_layout(unpack_frame(dmd.compute_hologram([(0.0, 0.0)], method="random")))
+    print("  ✓ disable_double_pass_pupil() works (IP1 OFF again)")
+    dmd.halt()
+
+
+def test_measured_maps(dmd, maps_dir):
+    """Load the measured Bloodstone FP maps and compute one hologram."""
+    print("\n[TEST] Measured maps...")
+    names = ["Phi0_V0_unaltered_phase_FP_rad.npy", "phi_first_FP_rad.npy",
+             "Phi2_PostTightening_Exclude_Ghosts_H650_V1_FP_rad.npy"]
+    dmd.load_aberration_maps(*[os.path.join(maps_dir, n) for n in names])
+    info = dmd.get_aberration_info()
+    assert info['phi_zeroth_shape'] == info['phi_first_shape'] == info['phi_second_shape'] == list(FP_SHAPE)
+    print(f"  ✓ shapes {info['phi_zeroth_shape']}, hash {info['hash']}")
+    assert_double_pass_layout(unpack_frame(dmd.compute_hologram([(0.0, 0.0)], method="random")))
+    print("  ✓ hologram from the measured maps has the double-pass layout")
 
 
 def test_memory_status(dmd):
@@ -284,7 +376,10 @@ def test_memory_status(dmd):
 def main():
     parser = argparse.ArgumentParser(description="Test DMD NDSP Server")
     parser.add_argument("--host", default="localhost")
-    parser.add_argument("--port", type=int, default=12345)
+    parser.add_argument("--port", type=int, default=12346,
+                        help="server port (default 12346; 12345 is the production server)")
+    parser.add_argument("--maps-dir", default=None,
+                        help="also load the measured *_FP_rad.npy maps from this folder")
     args = parser.parse_args()
 
     print("=" * 60)
@@ -308,6 +403,8 @@ def main():
         test_flut(dmd)
         test_secondary_grating(dmd)
         test_double_pass_pupil(dmd)
+        if args.maps_dir:
+            test_measured_maps(dmd, args.maps_dir)
 
         print("\n" + "=" * 60)
         print("  ALL TESTS PASSED ✓")

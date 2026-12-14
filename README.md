@@ -247,7 +247,9 @@ Real optics introduce wavefront aberrations that create sidelobes raising crosst
     Φ₁: first-order path            — typically 4π peak-to-peak
     Φ₂: second-pass (double-pass only)
 
-  Encode: input_profile = exp(1j × (Φ₀ + Φ₁))
+  Encode (Bloodstone is always double pass): input_profile = exp(1j × (−Φ₀ − Φ₁ + Φ₂))
+  (Φ₂ = 0 with a logged warning if it is not loaded). Every map is 1600 × 1960: the FP
+  hologram region, DMD columns 0:1960.
   First-order beam emerges aberration-free (math guarantees cancellation).
   After compensation: residual < 0.2λ RMS (~50× improvement).
 ```
@@ -323,6 +325,36 @@ the full field.
 IX). The demonstration is optical (characterized to IP2); relaying to ions and using them for
 fine-tuning is future work.
 
+**How the server builds every frame (Bloodstone optics are always double pass).** There is
+no single-pass mode. `compute_hologram`, `prepare_ion_sequence` and `prepare_flut_sequence`
+all take the same path:
+
+1. The hologram is computed on a **1600 × 1960 pySLM2 model of the FP region** (369 nm,
+   f = 250 mm, carrier period 4, θ = −π/4, negative first order, 7.56 µm pitch;
+   `pySLM2.DLP9000_FP` if the installed pySLM2 has it, otherwise the same geometry built from
+   `pySLM2.DMD`). The signal window of `ifta` / `gradient` is centred on this model's
+   first-order origin.
+2. The input profile is `exp(1j × (−Φ₀ − Φ₁ + Φ₂))`, with all three maps (1600, 1960).
+   `load_aberration_maps` / `set_aberration_maps` refuse any other shape with a `ValueError`.
+   Without Φ₂ the server uses Φ₂ = 0 and logs a warning.
+3. A configured secondary grating is added inside the FP region (its window must lie in
+   rows 0:1600, columns 0:1960), with the same input phase.
+4. The FP hologram goes into **columns 0:1960** of a 1600 × 2560 frame. Columns 1960:2560
+   (guard band and IP1) are OFF, except the IP1 pupil (columns 2060:2560) when it is set with
+   `configure_double_pass_pupil`.
+
+**Maps at startup.** When the server starts it loads Φ₀, Φ₁ and Φ₂ from
+`C:\Users\qiti\Desktop\DMD\aberration_maps` (`Phi0_V0_unaltered_phase_FP_rad.npy`, `phi_first_FP_rad.npy`,
+`Phi2_PostTightening_Exclude_Ghosts_H650_V1_FP_rad.npy`). Use `--aberration-dir DIR` (or the environment variable
+`DMD_ABERRATION_DIR`) for another folder, or `--no-default-maps` to start without maps. If a file is missing or
+has the wrong shape, the error is logged and the server still starts; holograms then fail until
+`load_aberration_maps` is called. ARTIQ may still call `load_aberration_maps` to replace the maps.
+
+The `double_pass` argument of `compute_hologram` is kept only so old calls still work; it
+defaults to `True` and `double_pass=False` is ignored with a warning. OFF frames
+(`(None, None)`) and `display_static` frames are full 1600 × 2560 frames; `display_static`,
+`upload_single` and `upload_sequence` show frames as given and refuse other shapes.
+
 ---
 
 ### HDR Imaging — Measuring Across 6 Orders of Magnitude
@@ -368,10 +400,10 @@ Single exposure: ~10³ dynamic range. To verify IX = 10⁻⁶, combine multiple 
 │                                                                            │
 │  ┌─── STARTUP (once per session) ────────────────────────────────────┐     │
 │  │                                                                   │     │
-│  │  self.dmd.load_aberration_maps("phi_zeroth.npy","phi_first.npy")  │     │
+│  │  self.dmd.load_aberration_maps(phi0_path, phi1_path, phi2_path)   │     │
 │  │       │                                                           │     │
 │  │       ▼                                                           │     │
-│  │  Server loads .npy files, computes aberration hash                │     │
+│  │  Server loads 1600x1960 .npy maps, builds -phi0-phi1+phi2, hash   │     │
 │  │                                                                   │     │
 │  └───────────────────────────────────────────────────────────────────┘     │
 │                             │                                              │
@@ -486,11 +518,11 @@ Single exposure: ~10³ dynamic range. To verify IX = 10⁻⁶, combine multiple 
          │                                    │
          │                                    ▼
     Aberration maps ──────────────────►  Input profile = exp(1j * aberration)
-    (Φ₀ + Φ₁ from disk)                       │
+    (−Φ₀ − Φ₁ + Φ₂, 1600×1960 FP maps)        │
          │                                    │
          │                                    ▼
     Method: "ifta", "gradient", "random" ┌─────────────────────────────────┐
-         │                               │  pySLM2.DLP9000                 │
+         │                               │  pySLM2 FP model (1600 × 1960)  │
          │                               │  .calculate_dmd_state(          │
          │                               │      input_profile,             │
          └──────────────────────────────►│      output_profile,            │
@@ -499,7 +531,9 @@ Single exposure: ~10³ dynamic range. To verify IX = 10⁻⁶, combine multiple 
                                          └──────────────┬──────────────────┘
                                                         │
                                                         ▼
-                                         Binary state: bool[1600 × 2560]
+                                         FP state bool[1600 × 1960]
+                                         → columns 0:1960 of bool[1600 × 2560]
+                                           (+ IP1 pupil if configured)
                                                         │
                                     ┌───────────────────┼───────────────────┐
                                     │                   │                   │
@@ -509,7 +543,9 @@ Single exposure: ~10³ dynamic range. To verify IX = 10⁻⁶, combine multiple 
 ```
 
 - **Cache:** in memory only (lost when the server restarts), keyed by positions, beam waist, method,
-  `N` and `s` (IFTA, gradient) or `r` (random), `double_pass` and the aberration-map hash.
+  `N` and `s` (IFTA, gradient) or `r` (random) and the aberration hash. The hash covers the combined
+  phase −Φ₀ − Φ₁ + Φ₂ and the double-pass / FP-geometry convention; loading maps, changing the
+  pupil or the secondary grating clears the cache.
 - **Returned frames** are packed: `{"shape": [1600, 2560], "bits": uint8 array}` (`numpy.packbits`, row-major).
   sipyco sends numpy arrays as base64, so one frame is ~0.68 MB (0.008 s) instead of a ~4M-element list (9.9 s).
   Decode with `np.unpackbits(f["bits"], count=1600*2560).reshape(f["shape"]).astype(bool)`.
@@ -549,6 +585,17 @@ the median worst-case crosstalk C_max on `3_of_9` / `5_of_9` is 8.4e-7 / 1.0e-6 
 prepared before a run and `v2_fast` when frames are recomputed during a run. Details, all methods and the
 reasoning are in [`docs/unified_dmd_holography_monograph.pdf`](docs/unified_dmd_holography_monograph.pdf)
 (Section 16) and in the docstring of `pySLM2.DMD.calculate_dmd_state`.
+
+**Ion positions.** Positions are `(x, y)` in meters at the pySLM2 image plane, in the ion-chain frame: the
+**first coordinate `x` is along the ion chain**, which the lab calls the **Y** axis (lab labels: Z = propagation,
+Y = ion chain, X = the rest; because of a 90° fold mirror, Y is gravity along the DMD and relay boards but not at
+the ions). Send a chain as `[(x_i, 0.0), ...]`, never `[(0.0, y_i), ...]`. The server builds the target as
+`HermiteGaussian(-x, -y).rotate(-π/4)` (the lab convention, also used by pySLM2's ion solvers). In simulation this
+puts the chain perpendicular to the line from the zeroth to the first diffraction order, as the optics require
+(confirmed with Faizan Samad, 2026-12-14); `(0.0, y)` positions would land parallel to it. Note that pySLM2's
+`.rotate(-π/4)` turns spots 45° anticlockwise. **Not yet checked on hardware:** which end of the chain is `+x`. A
+sign error would address ion N−1−i instead of ion i; check by displaying single spots at `(+50e-6, 0.0)` and
+`(-50e-6, 0.0)` and noting which way each moves on the camera.
 
 These methods also need the positions of the ions that must stay dark, so give every ion site of the chain once:
 
@@ -614,7 +661,7 @@ On the server, which treats all 2560 columns as illuminated, a `v2_fast` hologra
 │                                                                              │
 │   Server methods:                                                            │
 │     configure_double_pass_pupil(center_row, center_col, radius)              │
-│     compute_hologram(..., double_pass=True)                                  │
+│     compute_hologram(...)  (always double pass; hologram in cols 0–1960)     │
 │                                                                              │
 └──────────────────────────────────────────────────────────────────────────────┘
 ```
@@ -865,9 +912,9 @@ device_db["dmd"] = {
 
 | Method | Description |
 |--------|-------------|
-| `prepare_flut_sequence(positions_list, playback_order, beam_waist, method)` | Compute + upload + FLUT in one call |
-| `prepare_ion_sequence(positions_list, beam_waist, method)` | Compute + upload (linear sequence) |
-| `compute_hologram(positions, beam_waist, method, N, r, double_pass, packed=True)` | Compute single hologram; returns a packed frame `{"shape", "bits"}` (8 mirrors/byte), `packed=False` for a nested list |
+| `prepare_flut_sequence(positions_list, playback_order, beam_waist, method, N, r, s)` | Compute + upload + FLUT in one call (same double-pass frames as `compute_hologram`) |
+| `prepare_ion_sequence(positions_list, beam_waist, method, N, r, s)` | Compute + upload (linear sequence; same double-pass frames) |
+| `compute_hologram(positions, beam_waist, method, N, r, double_pass=True, packed=True, s)` | Positions `(x, y)` with `x` along the ion chain (lab Y), e.g. `[(x_i, 0.0), ...]`. Compute one double-pass hologram (FP model 1600 × 1960 in columns 0:1960, IP1 pupil if configured); returns a packed 1600 × 2560 frame `{"shape", "bits"}` (8 mirrors/byte), `packed=False` for a nested list. `double_pass` is kept for old callers; `False` is ignored with a warning |
 | `set_ion_sites(sites)` / `get_ion_sites()` | All ion sites of the chain (needed by `method="v2_fast"` / `"v2_deep"`); `None` clears |
 
 ### Frame & Sequence Control
@@ -885,19 +932,19 @@ device_db["dmd"] = {
 
 | Method | Description |
 |--------|-------------|
-| `load_aberration_maps(zeroth_path, first_path, second_path)` | Load .npy phase maps |
-| `set_aberration_maps(phi_z, phi_f, phi_s)` | Set from memory arrays |
-| `get_aberration_info()` | Query loaded maps |
+| `load_aberration_maps(zeroth_path, first_path, second_path)` | Load Φ₀, Φ₁, Φ₂ (.npy, radians, each (1600, 1960), local paths on the server PC: the service runs as SYSTEM and cannot see mapped drives). Input phase −Φ₀ − Φ₁ + Φ₂; Φ₂ = 0 with a warning if omitted. Other shapes raise `ValueError` |
+| `set_aberration_maps(phi_z, phi_f, phi_s)` | Same, from arrays |
+| `get_aberration_info()` | Loaded maps: paths, shapes, `phi_second_loaded`, convention, hash |
 | `hdr_acquire(dmd_state, exposures, iterations)` | HDR imaging with FLIR camera |
 
 ### Crosstalk Suppression
 
 | Method | Description |
 |--------|-------------|
-| `configure_secondary_grating(phase, amplitude, position_offset, ...)` | Enable secondary beam |
+| `configure_secondary_grating(phase, amplitude, position_offset, ...)` | Enable secondary beam (window inside the FP region, columns 0:1960) |
 | `scan_secondary_grating(phase_steps, amplitude, position_offset, ...)` | Generate phase-scan sequence |
 | `disable_secondary_grating()` | Turn off overlay |
-| `configure_double_pass_pupil(center_row, center_col, radius)` | Set IP1 pupil |
+| `configure_double_pass_pupil(center_row, center_col, radius)` | Set IP1 pupil (columns 2060–2560); added to every hologram frame |
 | `disable_double_pass_pupil()` | Turn off pupil |
 
 ### Diagnostics & Cache
@@ -993,15 +1040,17 @@ class MCMRExperiment(Bloodstone_Experiment):
 ## Testing
 
 ```bash
-# Terminal 1:
-python dmd_server.py --port 12345 --simulation
+# Terminal 1 (use a free port: 12345 is the production server on the lab PC):
+python dmd_server.py --port 12346 --simulation
 
 # Terminal 2 (same machine: the test loads aberration maps from temporary files):
-python test_dmd_server.py --host localhost --port 12345
+python test_dmd_server.py --host localhost --port 12346
 ```
 
-The test sends frames packed and computes holograms from ion positions (`compute_hologram`, `prepare_ion_sequence`
-with IFTA, cache hits). Hologram quality and speed benchmarks are in pySLM2-pytorch (`benchmarks/ifta_study.py`).
+The test sends frames packed and computes holograms from ion positions (`compute_hologram`, `prepare_ion_sequence`,
+`prepare_flut_sequence`, all five methods, cache hits). It also checks the double-pass layout: maps of the wrong
+shape are refused, every hologram frame is 1600 × 2560 with ON mirrors only in columns 0:1960 (plus the IP1 pupil
+when configured), and the secondary grating stays inside the FP region. Hologram quality and speed benchmarks are in pySLM2-pytorch (`benchmarks/ifta_study.py`).
 
 ---
 
