@@ -129,7 +129,9 @@ $\ee{2.4}{-5}$ (five addressed). The solver \code{v2\_fast} takes about $1.5\,\t
 $\ee{3.9}{-8}$ and $\ee{1.0}{-6}$; \code{v2\_deep} takes about $2.5\,\text{s}$ and gives $\ee{2.4}{-8}$ to
 $\ee{4.2}{-7}$. Choosing the relative phases of the spots raises the power delivered to five addressed ions by
 a factor of $3.0$ at equal target scale, and by factors of $3$ to $10$ for $5$ to $16$ addressed ions of a
-twenty-ion chain. All of these figures are simulation results for a calibrated wavefront; none has yet been
+twenty-ion chain. A solved hologram tolerates ion displacements of about a tenth of a beam waist unchanged,
+but it cannot be updated cheaply for larger ones: a warm-started solve saves about half of the time
+(Section~\ref{sec:update}). All of these figures are simulation results for a calibrated wavefront; none has yet been
 measured on a camera or on ions, and Section~\ref{sec:limits} lists what remains to be verified.
 \end{abstract}
 
@@ -1587,6 +1589,12 @@ the refinement from lowering the disc average by moving light from the rim of a 
 the ion is. A flip is accepted only if $J$ decreases and the total power in the addressed discs stays above
 $99.5\,\%$ of its value before the refinement.
 
+The disc averages that enter $U$ are taken on the grid points inside each addressed disc. Since
+14 December 2026 each addressed disc is weighted by the inverse of the mean ideal Gaussian intensity over its
+own grid points, so that equal spots give equal values wherever the disc lies on the grid. Without the weights
+the refinement destroyed the nulls on every chain that is not evenly spaced; Section~\ref{sec:update-fix}
+gives the details.
+
 Candidates are the $K=800$ mirrors with the most negative predicted change, $(1-2h_j)\,\partial L/\partial h_j$,
 taken from a gradient; mirrors with $A_j=0$ are excluded. Two variants exist.
 \begin{itemize}[leftmargin=1.3em]
@@ -1982,6 +1990,332 @@ $\ee{7.4}{-6}$ to $\ee{4.2}{-6}$ for \code{3\_of\_9} at $0.05\,\lambda$) and rai
 $0.6$--$0.7\,\text{s}$. Given the mixed outcome, the cost, and the small sensitivity of the nominal patterns, it
 is not part of the production solvers.
 
+\section{Updating a hologram when the ions move}\label{sec:update}
+
+\begin{rigorbox}[Summary in one sentence]
+A solved hologram cannot be nudged cheaply to nearby ion positions: for moves below about $0.2$ beam waists the
+old hologram is still good and nothing needs to be computed, and for larger moves a warm-started solve needs
+about half of the steps of a full solve to recover the nulls, so the gain is at most a factor of about two in
+time.
+\end{rigorbox}
+
+\noindent\emph{This study was carried out with Claude (Anthropic's AI model, used through Claude Code) on
+14--15 December 2026: Claude wrote the benchmark scripts, ran the simulations, found the refinement flaw of
+Section~\ref{sec:update-fix} and drafted this section. All numbers are simulation results and are traced in
+Appendix~\ref{app:sources}.}
+
+\subsection{The question}
+Once a hologram for a set of ion positions exists, the positions it is needed for can change a little: the whole
+chain drifts with respect to the beam, one site is corrected after a calibration, or the spacing changes with the
+trap frequency. A full solve takes $1.6\,\text{s}$ (Table~\ref{tab:update-time}). The question is whether the
+existing solution can be moved to positions $(x+\delta,\,y+\delta)$ nearby with much less computation, for
+example by a few gradient steps.
+
+\subsection{Setup}
+The test uses the configuration of the DMD server as of 14 December 2026, which differs from that of
+Sections~\ref{sec:nine}--\ref{sec:repeat}: the Fourier-plane model of $1600\times1960$ mirrors, unit
+illumination amplitude, and the double-pass phase $-\Phi_0-\Phi_1+\Phi_2$. The chain is the nine-ion
+Bloodstone chain ($w_0=16.854\um$ and $67.416\um$ spacing in IP1) with the four addressing patterns of
+Section~\ref{sec:metrics}, and the solver is \code{v2\_fast}. Absolute values of $\Cmax$ are therefore close to
+but not identical with those of Table~\ref{tab:v2}.
+
+Four kinds of change are applied, each with sizes $\delta/w_0\in\{0.01, 0.03, 0.1, 0.2, 0.3, 0.5, 1, 2\}$:
+all ions shift along the chain; all ions shift across the chain; one addressed ion (the central one) moves
+along the chain; the chain is stretched about its centre, with $\delta$ the displacement of the outermost ion.
+For each of the $128$ combinations, five holograms solved for the original chain (initial perturbation
+$10^{-3}$, seeds $0$--$4$) are the starting points, and five cold solves at the new positions are the reference.
+All values are medians over the five. $\Cmax$ is evaluated in double precision on a $1.25\um$ grid that the
+solvers do not use. The routes compared are:
+\begin{itemize}[leftmargin=1.3em]
+\item \textbf{Old hologram, unchanged.} No computation.
+\item \textbf{Refinement only.} The single-mirror refinement of Section~\ref{sec:refine} applied to the old
+  pattern with the new ion sites.
+\item \textbf{Phase ramp.} A common shift of the image is a linear phase in the Fourier plane. The first-order
+  envelope of the old binary pattern is extracted with a band-pass filter, multiplied by the ramp, and
+  binarized again as a Lee hologram.
+\item \textbf{Warm start.} The annealed loop of Section~\ref{sec:relax} is started from the stored variables
+  $\theta$ of the old solve (clipped to $|\theta|\le1$) at a reduced temperature and run for $300$, $600$ or
+  $1000$ steps, followed by the refinement. Two settings were kept after a scan of start temperature and
+  learning rate: ``gentle'' ($T_0=0.1$, learning rate $0.05$) and ``hotter'' ($T_0=0.3$, learning rate $0.02$).
+  A variant starts from the binary pattern alone, without stored variables. The spot phases of the old solve
+  are reused.
+\item \textbf{Short cold solve.} The normal solve with $1000$ instead of $2000$ steps, as the fair comparison at
+  equal time.
+\end{itemize}
+
+\subsection{Result 1: the old hologram tolerates small moves}
+Figure~\ref{fig:update-tolerance} shows what happens when nothing is recomputed. The nulls do not notice a
+common shift of up to $0.3\,w_0$: the ratio of $\Cmax$ to that of a new cold solve stays between $0.7$ and $1.6$
+for all four patterns. The reason is in the loss of Section~\ref{sec:ionloss}: the dark region around each
+non-addressed ion is a disc of radius $1.5\,w_0$, while $\Cmax$ is evaluated on discs of radius $w_0$, so the
+solver has already made each null wider than needed.
+
+What is lost is light on the ion. The spot stays where it was and the ion moves down its Gaussian profile; the
+intensity at the ion follows $\exp(-2\delta^2/w_0^2)$ within about two percentage points: $99\,\%$ at
+$0.1\,w_0$, $93\,\%$ at $0.2\,w_0$, $85\,\%$ at $0.3\,w_0$, $63\,\%$ at $0.5\,w_0$ and $14\,\%$ at $w_0$. If only one addressed ion
+moves, the same loss appears as a non-uniformity between the spots: $0.9\,\%$ at $0.1\,w_0$, $2.8\,\%$ at
+$0.2\,w_0$, $6\,\%$ at $0.3\,w_0$ and $17\,\%$ at $0.5\,w_0$.
+
+\begin{figure}
+\centering
+\includegraphics[width=\textwidth]{figures/warm_tolerance.png}
+\caption{The old hologram kept unchanged after the ions move (simulation, medians of five holograms). Left:
+$\Cmax$ relative to a new cold solve, for a common shift along the chain. Centre: intensity at the centre of
+the least-illuminated addressed ion relative to a new solve; the line is $\exp(-2\delta^2/w_0^2)$. Right: spot
+non-uniformity $U$ when only one addressed ion moves.}
+\label{fig:update-tolerance}
+\end{figure}
+
+\subsection{Result 2: a warm start saves about half of the solve, not more}
+Table~\ref{tab:update} and Figure~\ref{fig:update-methods} give $\Cmax$ for the routes on \code{3\_of\_9}; the
+other patterns behave alike (Figure~\ref{fig:update-methods} and the result file).
+
+\begin{table}
+\centering\small
+\caption{$\Cmax$ after a common shift of all ions along the chain, \code{3\_of\_9}, simulation, medians of five.
+``Light'' is the intensity at the least-illuminated addressed ion with the old hologram, relative to a new
+solve.}
+\label{tab:update}
+\begin{tabular}{@{}lccccccc@{}}
+\toprule
+ & Cold & Old & & Cold & Warm & Warm gentle & Warm hotter\\
+$\delta/w_0$ & $2000$ & unchanged & Light & $1000$ & $600$ & $1000$ & $1000$\\
+\midrule
+$0.01$ & $\ee{9.1}{-7}$ & $\ee{8.1}{-7}$ & $1.00$ & $\ee{2.4}{-6}$ & $\ee{6.8}{-7}$ & $\ee{5.4}{-7}$ & $\ee{1.0}{-6}$\\
+$0.1$ & $\ee{6.8}{-7}$ & $\ee{7.5}{-7}$ & $0.99$ & $\ee{2.5}{-6}$ & $\ee{1.5}{-6}$ & $\ee{7.0}{-7}$ & $\ee{1.3}{-6}$\\
+$0.2$ & $\ee{1.1}{-6}$ & $\ee{7.5}{-7}$ & $0.94$ & $\ee{2.5}{-6}$ & $\ee{2.1}{-6}$ & $\ee{8.2}{-7}$ & $\ee{3.0}{-6}$\\
+$0.3$ & $\ee{8.4}{-7}$ & $\ee{7.9}{-7}$ & $0.85$ & $\ee{4.2}{-6}$ & $\ee{1.9}{-6}$ & $\ee{7.3}{-7}$ & $\ee{1.9}{-6}$\\
+$0.5$ & $\ee{6.3}{-7}$ & $\ee{1.0}{-6}$ & $0.63$ & $\ee{3.0}{-6}$ & $\ee{3.0}{-6}$ & $\ee{1.3}{-6}$ & $\ee{1.4}{-6}$\\
+$1$ & $\ee{7.7}{-7}$ & $\ee{5.0}{-5}$ & $0.14$ & $\ee{2.5}{-6}$ & $\ee{1.2}{-4}$ & $\ee{4.3}{-5}$ & $\ee{1.3}{-6}$\\
+$2$ & $\ee{9.9}{-7}$ & $1.1$ & $0.00$ & $\ee{3.6}{-6}$ & $\ee{3.5}{-3}$ & $\ee{2.9}{-3}$ & $\ee{3.1}{-4}$\\
+\midrule
+Time (s) & $1.63$ & $0$ & & $0.95$ & $0.64$ & $0.91$ & $0.92$\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}
+\centering\small
+\caption{Where the time of one \code{3\_of\_9} hologram goes when the positions are new (simulation setup of this
+section; medians). The geometry (transform matrices and masks) has to be rebuilt for new positions; the
+benchmarks of Section~\ref{sec:v2} exclude it.}
+\label{tab:update-time}
+\begin{tabular}{@{}lccccc@{}}
+\toprule
+ & Geometry & Spot phases & Annealed loop & Refinement & Total\\
+\midrule
+Cold solve, $2000$ steps & $0.17$ & $0.04$ & $1.38$ & $0.04$ & $1.63$\\
+Warm start, $1000$ steps & $0.17$ & reused & $0.69$ & $0.04$ & $0.91$\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}
+\centering
+\includegraphics[width=\textwidth]{figures/warm_methods_3_of_9.png}\\[4pt]
+\includegraphics[width=\textwidth]{figures/warm_methods_5_of_9.png}
+\caption{$\Cmax$ of every route against the size of the change, for the four kinds of change (simulation,
+medians of five). Top: \code{3\_of\_9}; bottom: \code{5\_of\_9}. In the third panel one addressed ion is moved
+towards its non-addressed neighbour; at $2\,w_0$ the two discs touch and no hologram can separate them, which
+is why the cold solve rises there as well.}
+\label{fig:update-methods}
+\end{figure}
+
+The findings:
+\begin{itemize}[leftmargin=1.3em]
+\item \textbf{$1000$ warm steps, gentle setting, three or five addressed ions:} $\Cmax$ equal to or below that
+  of a cold solve for changes up to $0.3\,w_0$, and within a factor of about two at $0.5\,w_0$ for common shifts
+  and stretches. The time is $0.91\,\text{s}$ instead of $1.63\,\text{s}$. For changes of $1\,w_0$ and more, and
+  for a single-ion move of $0.5\,w_0$ and more, this setting fails ($\ee{5}{-6}$ to $10^{-3}$).
+\item \textbf{$1000$ warm steps, hotter setting:} within a factor of about two of a cold solve (three in single
+  points) for every kind of change up to $1\,w_0$, for example $\ee{1.3}{-6}$ against $\ee{7.7}{-7}$ at $1\,w_0$
+  in Table~\ref{tab:update}. It fails at $2\,w_0$ for shifts along the chain. It is the safer setting, and the
+  better one for one or two addressed ions, whose cold solves are deeper: at $0.3\,w_0$ along the chain the
+  gentle setting gives $\ee{5.0}{-7}$ on \code{1\_of\_9} against $\ee{6.0}{-8}$ cold, the hotter one $\ee{7.0}{-8}$.
+  No single setting is best everywhere.
+\item \textbf{$600$ warm steps:} two to three times worse than a cold solve once the change exceeds $0.1\,w_0$.
+  \textbf{$300$ steps:} acceptable only below $0.03\,w_0$, where the old hologram is just as good.
+\item \textbf{At equal time}, for two or more addressed ions, the warm start is better than a shortened cold
+  solve: $1000$ cold steps give $1$ to $4\times10^{-6}$ at every position, about three to five times worse than
+  $1000$ gentle warm steps on \code{3\_of\_9} and \code{5\_of\_9} for changes up to $0.3\,w_0$. For a single
+  addressed ion the shortened cold solve ($1.0$ to $1.6\times10^{-7}$) is as good as any warm route.
+\item \textbf{Starting from the binary pattern alone} is somewhat worse than starting from the stored variables,
+  and more erratic (Figure~\ref{fig:update-steps}).
+\item \textbf{Refinement only and the phase ramp do not work.} Refinement alone leaves the spots where they were
+  and, for a single-ion move, repairs the uniformity at the expense of the nulls ($\ee{4}{-5}$ on
+  \code{3\_of\_9} at $0.3\,w_0$). The phase ramp moves the spots but gives $\Cmax\approx\ee{7}{-4}$ at
+  $0.3\,w_0$ before any further optimization, and after $600$ further steps it is no better than a cold start
+  with $600$ steps ($4$ to $7\times10^{-6}$ for both).
+\end{itemize}
+
+\begin{figure}
+\centering
+\includegraphics[width=\textwidth]{figures/warm_steps.png}
+\caption{$\Cmax$ against the number of solver steps for four changes of the \code{3\_of\_9} chain (simulation;
+tuning runs, medians of three holograms, best start temperature and learning rate per point). The dashed line
+is the old hologram left unchanged.}
+\label{fig:update-steps}
+\end{figure}
+
+\subsection{Why there is no cheap update}
+\begin{intuition}[The spots are easy; the noise is the work]
+Placing the spots costs nothing: the grey-scale hologram for any positions is a formula, and every cold solve
+starts from it. The $2000$ steps are spent on something else, namely deciding, mirror by mirror, how to round
+that grey-scale pattern to on and off such that the rounding error stays away from the dark ions
+(Section~\ref{sec:binarization}). That decision is tied to where the fringes of the carrier grating fall on the
+mirror grid. Moving the spots moves the fringes, and the rounding has to be decided again.
+\end{intuition}
+
+The size of the effect can be estimated. A shift $\delta$ of the image is a phase ramp $2\pi\,\delta\,r/(\lambda f)$
+across the DMD. The hologram of a spot of waist $w_0$ occupies a region of radius $r_0=\lambda f/(\pi w_0)$, so
+the phase at its edge changes by $2\delta/w_0$. With a carrier period of four mirrors, the fringes at the edge
+move by
+\begin{equation}\label{eq:fringeshift}
+  \Delta_{\text{fringe}} \approx \frac{4}{2\pi}\cdot\frac{2\delta}{w_0} \approx 1.3\,\frac{\delta}{w_0}
+  \quad\text{mirrors}.
+\end{equation}
+For $\delta=0.03\,w_0$ this is $0.04$ of a mirror and almost no mirror changes its ideal state; for
+$\delta=0.3\,w_0$ it is $0.4$ of a mirror and a large part of the fringe edges must be re-rounded; for
+$\delta=w_0$ the fringes at the edge have moved by more than one mirror and the old pattern carries no useful
+information there. This is the scale seen in the data: the warm start works up to a few tenths of a waist and
+fails near one waist.
+
+The simulation also shows that there is no single ``nearby'' solution to slide to. Two cold solves for positions
+only $0.01\,w_0$ apart differ in more than $10{,}000$ mirrors, although both are equally good; the gentle warm
+update for the same change alters fewer than $1000$. The solutions of the binary problem are many and
+scattered, and the quality depends on the fine arrangement, not on the coarse pattern.
+
+Both effects limit the useful range from two sides (Table~\ref{tab:update-when}). Where the change is small
+enough for a short update to work ($\delta\lesssim0.03\,w_0$), the old hologram is as good and nothing needs to
+be done. Where the old hologram really loses light ($\delta\gtrsim0.2\,w_0$), the update needs $1000$ steps.
+
+\subsection{Chained updates}
+Large moves can be reached in small steps. Twenty successive updates of $0.1\,w_0$ each ($2\,w_0$ in total,
+which fails as a single update) keep $\Cmax$ at or below the level of a cold solve at every step
+(Figure~\ref{fig:update-chain}): at most $\ee{9.4}{-7}$ for a common shift and $\ee{4.7}{-7}$ for a stretch with
+$1000$ steps per update. Errors do not accumulate. The stretch even improves along the chain of updates, to
+about $\ee{2.5}{-7}$, because every update adds annealing steps to an already good pattern. The relative
+phases of the spots are preserved to $0.003\,\text{rad}$ by warm updates up to $0.5\,w_0$, and equally by cold
+solves that reuse the spot phases.
+
+\begin{figure}
+\centering
+\includegraphics[width=0.8\textwidth]{figures/warm_chain.png}
+\caption{Twenty updates in a row, $0.1\,w_0$ per update, each started from the previous one (simulation, medians
+of three). Circles: cold solves at the positions of updates $5$, $10$ and $20$.}
+\label{fig:update-chain}
+\end{figure}
+
+\subsection{When this is useful and when it is not}
+\begin{table}
+\centering\small
+\caption{What to do when the ions have moved by $\delta$ (simulation; nine-ion chain, \code{v2\_fast}).}
+\label{tab:update-when}
+\begin{tabularx}{\textwidth}{@{}l>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}X@{}}
+\toprule
+Change & Recommended & Reason\\
+\midrule
+$\delta\le0.1\,w_0$ & Keep the old hologram. & Nulls unchanged; at most $2\,\%$ less light on the ion and
+  below $1\,\%$ non-uniformity.\\
+$0.1$--$0.2\,w_0$ & Keep it if $8\,\%$ less light (or $3\,\%$ non-uniformity for a single ion) is acceptable;
+  otherwise warm start. & The loss is the Gaussian profile of the spot, not the nulls.\\
+$0.2$--$0.5\,w_0$ & Warm start from the stored variables, $1000$ steps: gentle setting for three or more
+  addressed ions and changes up to $0.3\,w_0$, hotter setting otherwise. & $\Cmax$ equal to a cold solve (gentle)
+  or within a factor of two to three (hotter), in $0.9$ instead of $1.6\,\text{s}$.\\
+$0.5$--$1\,w_0$ & Cold solve, or warm start with the hotter setting if a factor of two in $\Cmax$ is
+  acceptable. & The old pattern carries little information.\\
+$>1\,w_0$ & Cold solve. & Warm starts fail.\\
+Scan in small steps & Chain of warm starts, $\le0.1$--$0.3\,w_0$ per step. & No accumulation of error over
+  twenty steps.\\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\emph{Useful:} a cache with a tolerance, so that a request within about $0.1\,w_0$ ($1.7\um$ in IP1, $0.1\um$ at
+the ions) of a stored hologram returns it at once; position scans and slow drift tracking by chained warm
+starts at roughly half the cost per step; and a few hundred extra warm steps as a way to deepen an existing
+hologram.
+
+\emph{Not useful:} as a route to real-time or sub-$0.5\,\text{s}$ updates. The saving is bounded by a factor of
+about two, the stored variables add $12.5\,\text{MB}$ per hologram, and the geometry for new positions costs
+$0.17\,\text{s}$ in any case. The larger gain for moving ions is not a cleverer update but a tolerance on the
+existing holograms.
+
+Neither the tolerance cache nor the warm start is part of the library or the server at the time of writing;
+the routines exist in the benchmark scripts only.
+
+\subsection{A flaw in the refinement on unevenly spaced chains, and its fix}\label{sec:update-fix}
+The study exposed an error in the refinement of Section~\ref{sec:refine} that is more important than the
+question it was meant to answer. The objective \eqref{eq:J} contains the non-uniformity $U$ of the addressed
+spots, computed from the mean intensity over each addressed disc as sampled on the fine grid. The fine pitch of
+$2.51\um$ had been chosen such that every ion of the evenly spaced Bloodstone chain lies on a grid point
+($47.67\um$ between ions along each axis is $19.0$ samples). All discs are then sampled identically. For any
+other positions the discs are sampled differently (for example $141$ against $148$ points), equal spots appear
+unequal by a few percent, and since $U$ enters $J$ with weight $0.05$ while $\Cmax$ is of order $10^{-6}$, the
+refinement flips mirrors to correct this sampling artefact and gives up the nulls in exchange.
+
+The consequence was large: on a chain with one ion displaced by $0.05\,w_0$, with the spacing stretched by
+$2\,\%$, or shifted as a whole by half a spacing, \code{v2\_fast} and \code{v2\_deep} returned $\Cmax$ of
+$\ee{2}{-6}$ to $\ee{5}{-5}$ instead of below $10^{-6}$, and a real non-uniformity of $1.2$ to $3.8\,\%$
+(Table~\ref{tab:update-fix}, Figure~\ref{fig:update-fix}). The benchmark of Part~V did not show it because it
+uses the evenly spaced chain only. Real ion chains are not evenly spaced.
+
+The fix (in \code{pySLM2/\_ion\_solvers.py}, 14 December 2026) divides each addressed-disc mask by the mean of
+the ideal Gaussian intensity over its own sample points, so that equal spots give equal values wherever they
+lie. With it the uneven chains reach the same level as the even one, the even chain is unchanged, and the
+result holds through \code{DMD.calculate\_dmd\_state}, the call the server uses (for \code{3\_of\_9}, even chain
+/ one ion moved by $0.3\,w_0$ / $2\,\%$ stretch: \code{v2\_fast} $\ee{6.9}{-7}$ / $\ee{1.1}{-6}$ / $\ee{8.8}{-7}$;
+\code{v2\_deep} $\ee{3.8}{-7}$ / $\ee{4.0}{-7}$ / $\ee{3.4}{-7}$; single runs). The sweep of this section used an
+equivalent correction inside the benchmark script.
+
+\begin{table}
+\centering\small
+\caption{Cold \code{v2\_fast} solves of \code{3\_of\_9} on even and uneven chains before and after the fix
+(simulation, medians of five).}
+\label{tab:update-fix}
+\begin{tabular}{@{}lccc@{}}
+\toprule
+Chain & $\Cmax$ before & $\Cmax$ after & $\Cmax$ after, $U$ term off\\
+\midrule
+Evenly spaced & $\ee{8.0}{-7}$ & $\ee{8.2}{-7}$ & $\ee{1.1}{-7}$\\
+Central ion moved by $0.3\,w_0$ & $\ee{4.8}{-5}$ & $\ee{1.4}{-6}$ & $\ee{1.7}{-7}$\\
+Central ion moved by $0.05\,w_0$ & $\ee{3.2}{-5}$ & $\ee{6.6}{-7}$ & $\ee{1.2}{-7}$\\
+Spacing stretched by $2\,\%$ & $\ee{4.0}{-5}$ & $\ee{6.6}{-7}$ & $\ee{1.1}{-7}$\\
+All ions shifted by half a spacing & $\ee{2.1}{-5}$ & $\ee{9.9}{-7}$ & $\ee{9.5}{-8}$\\
+All ions shifted by $w_0$ & $\ee{2.5}{-6}$ & $\ee{7.7}{-7}$ & $\ee{1.2}{-7}$\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}
+\centering
+\includegraphics[width=\textwidth]{figures/warm_refine_fix.png}
+\caption{$\Cmax$ of cold \code{v2\_fast} solves on the even chain and five uneven or shifted chains, before and
+after the fix, and with the uniformity term of the refinement switched off (simulation, medians of five).}
+\label{fig:update-fix}
+\end{figure}
+
+\begin{pitfall}[An observation that is not yet a recommendation]
+With the uniformity term of the refinement switched off (weight $0$ instead of $0.05$), $\Cmax$ fell to
+$\ee{6}{-8}$--$\ee{1.7}{-7}$ in all eighteen cases of the check, four to twelve times lower, while the
+non-uniformity stayed the same within $0.2$ percentage points. This suggests that the term costs null depth
+without buying uniformity, since the annealing loss already controls it. It has been tested only in these
+cases, without the drift test of Section~\ref{sec:repeat} and without the one-dimensional centre values, and
+the default has not been changed.
+\end{pitfall}
+
+\subsection{Limits of this study}
+Everything in this section is simulation, with the limits of Section~\ref{sec:limits}. In addition: one chain
+of nine sites; one solver (\code{v2\_fast}); unit illumination amplitude; warm-start settings tuned on
+\code{3\_of\_9} and then applied to the other patterns; five holograms per point, with a spread between
+holograms of up to a factor of two; and a shift measured in the model, whereas on the bench the position of the
+ions relative to the beam is itself known only to some accuracy. The tolerance of $0.1$ to $0.2\,w_0$ is the
+number most worth confirming on a camera, because it sets how accurately the ion positions must be known at
+all.
+
+\nextq{The solvers and their limits are now described. The next section condenses them into a choice of
+method.}
+
 \section{Choosing a method; use through the DMD server}\label{sec:selection}
 
 \subsection{Guide}
@@ -2094,6 +2428,12 @@ without further work.
   it as defined in \eqref{eq:eta}.
 \item A solve in under one second at the quality of \code{v2\_fast} is not available. The memory-bound update
   kernel is now about half of the iteration time.
+\item A hologram cannot be updated cheaply for moved ions (Section~\ref{sec:update}). A cache with a position
+  tolerance and warm-started solves exist only in the benchmark scripts.
+\item The refinement fix of Section~\ref{sec:update-fix} is in the library source. The DMD server uses its own
+  installed copy of the library and has the fix only after that copy is updated and the server restarted.
+\item The uniformity term of the refinement appears to cost a factor of four to twelve in $\Cmax$
+  (Section~\ref{sec:update-fix}); this has not been examined beyond one check.
 \end{itemize}
 
 \subsection{A verification sequence}
@@ -2281,12 +2621,25 @@ Table~\ref{tab:v2}, \ref{tab:drift}; iteration, schedule and precision compariso
 Table~\ref{tab:twenty}, \ref{tab:seeds}; robust-training comparison & \code{step\_b\_report.md}, Parts B2 and B3\\
 Figures~\ref{fig:chain-all}--\ref{fig:chain-summary} & \code{DMD-Server/docs/figures/}, produced by the plotting scripts in \code{benchmarks/}\\
 Server timings ($1.8$, $3.1\,\text{s}$) & \code{DMD-Server/README.md}\\
+Section~\ref{sec:update}: Tables~\ref{tab:update}, \ref{tab:update-time}, \ref{tab:update-when}, Figures~\ref{fig:update-tolerance}, \ref{fig:update-methods} and all numbers on the routes & \code{warm\_start/sweep.jsonl} (script \code{bench\_warm\_start.py sweep}; methods in \code{warm\_start.py})\\
+Figure~\ref{fig:update-steps}; statements on refinement-only and the phase ramp & \code{warm\_start/tune3.jsonl}, \code{tune2.jsonl}, \code{tune1.jsonl} (tuning runs, three holograms per point)\\
+Figure~\ref{fig:update-chain} and the chained-update numbers & \code{warm\_start/chain.jsonl} (\code{bench\_warm\_start.py chain})\\
+Table~\ref{tab:update-fix}, Figure~\ref{fig:update-fix}, library values after the fix & \code{warm\_start/refine\_fix\_check.json} (\code{check\_refine\_fix.py})\\
+Figures of Section~\ref{sec:update} & \code{benchmarks/plot\_warm\_start.py}; copies in \code{DMD-Server/docs/figures/warm\_*.png}\\
 Algorithm settings (Table~\ref{tab:solvers}, Sections~\ref{sec:ifta}--\ref{sec:refine}) & read from the code listed above\\
 \bottomrule
 \end{tabularx}
 \end{center}
 
 \section{Changes with respect to the previous edition}\label{app:changes}
+
+\paragraph{Addition of 15 December 2026.} Section~\ref{sec:update} (updating a hologram when the ions move, and
+the refinement flaw on unevenly spaced chains) was added, with one paragraph in Section~\ref{sec:refine}, three
+open items in Section~\ref{sec:limits} and the corresponding rows in Appendix~\ref{app:sources}. Nothing else
+was changed; the edition before this addition is kept in \code{docs/\_backup\_monograph\_2026-12-15/}. Note that
+Section~\ref{sec:selection} still describes the server interface as of 13 December; since 14 December the server
+always uses the double-pass phase and the $1600\times1960$ Fourier-plane model.
+
 
 The previous edition (PDF and source are kept in \code{docs/\_backup\_monograph\_2026-12-13/}) contained
 statements that did not agree with the code or the result files. The corrections that change a conclusion or a
