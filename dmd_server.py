@@ -80,7 +80,7 @@ FP_NX = 1960                         # hologram columns 0:FP_NX
 FP_SHAPE = (DMD_NY, FP_NX)           # shape of the FP model and of every aberration map
 IP1_COL_START = 2060                 # IP1 pupil columns IP1_COL_START:DMD_NX
 PIXEL_PITCH = 7.56e-6
-WAVELENGTH = 369e-9
+WAVELENGTH = 369.5e-9
 FOCAL_LENGTH = 250e-3
 PERIODICITY = 4
 THETA = -np.pi / 4
@@ -614,11 +614,14 @@ class DMDServer:
             "Ny": self._resolution[1],
             "memory_capacity_frames": self._memory_capacity,
             "hardware_connected": self._alp is not None,
-            "pixel_size_um": 7.56,
+            "pixel_size_um": PIXEL_PITCH * 1e6,
             "model": "DLP9000XUV",
             "controller": "Vialux ALP 4.3",
-            "wavelength_nm": 369,
-            "focal_length_mm": 250,
+            "wavelength_nm": WAVELENGTH * 1e9,
+            "focal_length_mm": FOCAL_LENGTH * 1e3,
+            "periodicity": PERIODICITY,
+            "theta_rad": THETA,
+            "negative_order": NEGATIVE_ORDER,
             "double_pass": True,
             "hologram_model_shape": list(FP_SHAPE),
             "hologram_columns": [0, FP_NX],
@@ -1368,7 +1371,7 @@ class DMDServer:
 
     def configure_secondary_grating(self, phase, amplitude, position_offset,
                                     window_length=400, window_width=3,
-                                    center_row=800, center_col=980):
+                                    center_row=DMD_NY // 2, center_col=FP_NX // 2):
         """
         Configure secondary grating for crosstalk suppression.
 
@@ -1407,7 +1410,7 @@ class DMDServer:
     def scan_secondary_grating(self, phase_steps=20, amp_steps=1,
                                amplitude=0.7, position_offset=None,
                                window_length=400, window_width=3,
-                               center_row=800, center_col=980):
+                               center_row=DMD_NY // 2, center_col=FP_NX // 2):
         """
         Generate a sequence scanning secondary grating phase from 0 to 4π.
 
