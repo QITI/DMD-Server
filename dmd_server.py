@@ -879,11 +879,19 @@ class DMDServer:
         positions : list of (x, y) tuples in meters, x along the ion chain (the lab's chain axis "Y";
             send a chain as [(x_i, 0.0), ...]); see "Ion positions" at the top of this file
         beam_waist : float, beam waist in meters
-        method : "ifta", "gradient", "random", "v2_fast" or "v2_deep"
+        method : "ifta", "gradient", "random", "v2_fast", "v2_deep", "v2_fast_graph", "v2_deep_graph",
+            "v2_fast_active" or "v2_deep_active"
             "v2_fast" / "v2_deep" are the unified ion-addressing solvers of pySLM2 (lowest crosstalk;
             ~1.5 s / ~2.5 s per hologram on the GPU). They need every ion site of the chain, set once
             with set_ion_sites(); positions must be a subset of those sites. Use "v2_deep" for
             holograms prepared before a run and "v2_fast" when frames are recomputed during a run.
+            "v2_fast_graph" / "v2_deep_graph" are the same solvers with a faster GPU loop (pySLM2
+            precision="fp16_graph": the annealing loop runs as one CUDA graph). Same quality within
+            seed scatter, but the frames are not bit-identical to "v2_fast" / "v2_deep".
+            "v2_fast_active" / "v2_deep_active" are the same solvers with the active-set loop (pySLM2
+            precision="fp16_active": only the mirrors that are not yet saturated are updated);
+            ~0.4 s / ~0.6 s per hologram in simulation. Frames are not bit-identical to the other
+            variants; see the README for the quality comparison.
         N : int, iterations ("ifta", default 2000) or steps ("gradient", default 500); for
             "v2_fast" / "v2_deep" the annealing steps (default 2000 / 3500; normally leave None)
         r : int, random method steepness
@@ -955,7 +963,14 @@ class DMDServer:
                 extra["N"] = int(N)
             if s is not None:
                 extra["s"] = float(s)
-            dmd.calculate_dmd_state(input_profile, None, method=method, positions=sites,
+            lib_method = method
+            if method in self.GRAPH_METHODS:
+                lib_method = method[:-len("_graph")]
+                extra["precision"] = "fp16_graph"
+            elif method in self.ACTIVE_METHODS:
+                lib_method = method[:-len("_active")]
+                extra["precision"] = "fp16_active"
+            dmd.calculate_dmd_state(input_profile, None, method=lib_method, positions=sites,
                                     addressed=addressed, beam_waist=beam_waist, **extra)
             info = dmd.last_solve_info
             logger.info("%s hologram: %d of %d sites, %.2f s (phase %.2f, main %.2f, refine %.2f), %d flips",
@@ -1038,8 +1053,11 @@ class DMDServer:
             raise ValueError("v2_fast / v2_deep need at least one non-addressed ion site")
         return self._ion_sites, sorted(addressed)
 
-    METHODS = ("ifta", "gradient", "random", "v2_fast", "v2_deep")
-    ION_METHODS = ("v2_fast", "v2_deep")
+    METHODS = ("ifta", "gradient", "random", "v2_fast", "v2_deep", "v2_fast_graph", "v2_deep_graph",
+               "v2_fast_active", "v2_deep_active")
+    ION_METHODS = ("v2_fast", "v2_deep", "v2_fast_graph", "v2_deep_graph", "v2_fast_active", "v2_deep_active")
+    GRAPH_METHODS = ("v2_fast_graph", "v2_deep_graph")   # pySLM2 precision="fp16_graph"
+    ACTIVE_METHODS = ("v2_fast_active", "v2_deep_active")   # pySLM2 precision="fp16_active"
     # Default (N, s) per method. "gradient" reaches the quality of IFTA N = 2000 in 150-500 steps
     # (docs/hologram_computation.md, Section 5); IFTA keeps its original defaults.
     METHOD_DEFAULTS = {"ifta": (2000, 1.0), "gradient": (500, 1.3)}
@@ -1296,7 +1314,7 @@ class DMDServer:
             An entry of (None, None) (or [(None, None)]) gives an OFF frame
             with all mirrors off.
         beam_waist : float
-        method : "ifta", "gradient", "random", "v2_fast" or "v2_deep" (N, r and s as for
+        method : "ifta", "gradient", "random" or one of the v2 methods (N, r and s as for
             compute_hologram; the v2 methods need set_ion_sites() first)
 
         Every frame is the double-pass hologram of compute_hologram (FP region columns 0:1960,

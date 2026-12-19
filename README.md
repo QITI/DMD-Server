@@ -586,6 +586,31 @@ prepared before a run and `v2_fast` when frames are recomputed during a run. Det
 reasoning are in [`docs/unified_dmd_holography_monograph.pdf`](docs/unified_dmd_holography_monograph.pdf)
 (Section 16) and in the docstring of `pySLM2.DMD.calculate_dmd_state`.
 
+**Faster variants: `v2_fast_graph` and `v2_deep_graph`.** The same solvers with a faster GPU loop (pySLM2
+`precision="fp16_graph"`: the whole annealing step runs as one CUDA graph, with a custom update kernel that moves
+fewer bytes). In simulation on the lab PC (server in-process, measured maps, 9-ion chain) a hologram takes about
+1.2 s / 2.0 s instead of 1.5 s / 2.5 s. `v2_fast` and `v2_deep` are unchanged (bit-identical frames). The `_graph`
+frames are deterministic but not bit-identical to them. Over seeds 0-4 on 1, 2, 3 and 5 of 9 addressed ions, their
+median C_max is within the seed scatter of the original methods, with one exception: `v2_fast_graph` on `3_of_9`
+has a median of 7.4e-7 against 5.8e-7 over 15 seeds (the interquartile ranges overlap). The first `_graph`
+call after a start compiles the kernel once (about 0.5 s). Not yet tested on hardware. Data:
+`pySLM2-pytorch/benchmarks/results/gpu_headroom/`.
+
+**Fastest variants: `v2_fast_active` and `v2_deep_active`.** The same solvers with an active-set loop (pySLM2
+`precision="fp16_active"`). Most mirrors saturate early in the anneal and then no longer change the field, so the
+loop freezes them at their binary value and keeps working only on the undecided ones; the schedule, the loss and
+the update rule are unchanged. In simulation on the lab PC (server in-process, measured maps, 9-ion chain) a
+hologram takes 0.35-0.48 s (`v2_fast_active`) and 0.53-0.68 s (`v2_deep_active`), against about 1.2 s / 2.0 s for
+the `_graph` variants. All other methods are unchanged (bit-identical frames). The `_active` frames are
+deterministic but not bit-identical to the others. Quality against the `_graph` variants, median C_max over
+seeds: on 2 and 5 of 9 addressed ions the medians agree within about 5 % for `v2_fast` and within 15 % for `v2_deep`
+(5 seeds); on `3_of_9` the `_active` median is higher, 8.7e-7 against 7.4e-7 for `v2_fast` and 4.0e-7 against
+3.6e-7 for `v2_deep` (15 seeds, interquartile ranges overlap); on `1_of_9` it is 4.2e-8 against 4.3e-8 and 2.8e-8
+against 2.4e-8 (15 seeds). Uniformity and addressed power are unchanged. So expect equal quality on most cases
+and possibly a 10-20 % higher C_max on some; use `v2_deep_active` when quality matters most (it is still faster
+than `v2_fast`). The first `_active` call for a new geometry adds about 0.1 s of set-up. Not yet tested on
+hardware. Data and method: `pySLM2-pytorch/benchmarks/results/gpu_headroom/active_set_report.md`.
+
 **Ion positions.** Positions are `(x, y)` in meters at the pySLM2 image plane, in the ion-chain frame: the
 **first coordinate `x` is along the ion chain**, which the lab calls the **Y** axis (lab labels: Z = propagation,
 Y = ion chain, X = the rest; because of a 90° fold mirror, Y is gravity along the DMD and relay boards but not at
@@ -607,8 +632,8 @@ dmd.prepare_flut_sequence(frames, order, beam_waist=16.85e-6, method="v2_fast")
 
 Every position must be one of the sites (within 0.1 beam waist), and at least one site must stay dark. Leave
 `N` and `s` at None to use the tested defaults. Changing the sites drops the cached v2 frames. They need a CUDA GPU.
-On the server, which treats all 2560 columns as illuminated, a `v2_fast` hologram takes about 1.8 s and a
-`v2_deep` hologram about 3.1 s; the first call after start adds about 1 s of one-time GPU setup.
+On the server (double pass, 1600 x 1960 FP-region model) a `v2_fast` hologram takes about 1.5 s and a `v2_deep`
+hologram about 2.5 s in simulation; the first call after start adds about 1 s of one-time GPU setup.
 
 ---
 

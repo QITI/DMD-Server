@@ -203,7 +203,7 @@ def test_holograms_from_positions(dmd):
 
 
 def test_v2_holograms(dmd):
-    """Unified ion-addressing solvers "v2_fast" / "v2_deep" (need all ion sites)."""
+    """Unified ion-addressing solvers "v2_fast" / "v2_deep" and their "_graph" / "_active" variants (need all ion sites)."""
     print("\n[TEST] v2_fast / v2_deep holograms...")
     sites = [((i - 4) * 50e-6, 0.0) for i in range(9)]
     addressed = [sites[3], sites[4], sites[6]]
@@ -216,7 +216,7 @@ def test_v2_holograms(dmd):
     print("  ✓ v2_fast without set_ion_sites() is refused")
     assert dmd.set_ion_sites(sites) and len(dmd.get_ion_sites()) == 9
     assert dmd.get_status()["n_ion_sites"] == 9
-    for method in ("v2_fast", "v2_deep"):
+    for method in ("v2_fast", "v2_deep", "v2_fast_graph", "v2_deep_graph", "v2_fast_active", "v2_deep_active"):
         t = time.time()
         state = unpack_frame(dmd.compute_hologram(addressed, method=method))
         assert_double_pass_layout(state)
@@ -225,6 +225,12 @@ def test_v2_holograms(dmd):
     r = dmd.prepare_ion_sequence(seq, method="v2_fast")
     assert r["n_frames"] == 3 and r["n_off_frames"] == 1 and r["cache_hits"] == 1
     print(f"  ✓ prepare_ion_sequence(v2_fast) -> {r}")
+    r = dmd.prepare_ion_sequence(seq, method="v2_fast_graph")
+    assert r["n_frames"] == 3 and r["n_off_frames"] == 1 and r["cache_hits"] == 1
+    print(f"  ✓ prepare_ion_sequence(v2_fast_graph) -> {r}")
+    r = dmd.prepare_ion_sequence(seq, method="v2_fast_active")
+    assert r["n_frames"] == 3 and r["n_off_frames"] == 1 and r["cache_hits"] == 1
+    print(f"  ✓ prepare_ion_sequence(v2_fast_active) -> {r}")
     try:
         dmd.compute_hologram([(10e-6, 0.0)], method="v2_fast")
         raise AssertionError("a position off the ion sites should fail")
