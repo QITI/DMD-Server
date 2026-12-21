@@ -1,0 +1,219 @@
+%% SLIDE
+%% CHAPTER: Part V: Faster main loops
+\begin{frame}{Faster main loops: where one step's time goes}
+\begin{columns}[T]
+\begin{column}{0.5\textwidth}
+\textbf{Profile of \code{v2\_fast}} (\code{3\_of\_9}, $0.675\,$ms/step)
+
+\smallskip
+{\small\begin{tabular}{@{}lr@{}}
+\toprule
+Part of the step & $\mu$s\\
+\midrule
+Fused update kernel & 322\\
+Two large half-precision products & 153\\
+Two small products & 64\\
+About 50 small kernels & $\sim$100\\
+\bottomrule
+\end{tabular}}
+
+\smallskip
+{\small Each large piece is near a hardware limit (update kernel at memory bandwidth; forward product at $92\,\%$ of fp16 peak).}
+\end{column}
+\begin{column}{0.48\textwidth}
+\textbf{The graph loop} (\code{\_graph})
+\begin{itemize}\setlength{\itemsep}{2pt}\small
+\item $32$ instead of $44$ bytes per mirror; TF32 small products; fp16 scale chosen on the GPU.
+\item The whole step is one CUDA graph: $\approx0.56\,$ms/step.
+\item Hologram: about $1.2\,$s (\code{v2\_fast}) and $2.0\,$s (\code{v2\_deep}), instead of $1.5$ and $2.5\,$s.
+\end{itemize}
+\smallskip
+{\small Study with Claude, 18 December 2026; server model ($1600\times1960$, double pass). Not yet run on the DMD.}
+\end{column}
+\end{columns}
+\end{frame}
+%% SAY
+The last technical topic is speed, from work done on eighteen December, again with Claude writing the kernels and running the simulations on the server's double-pass model. First, where does the time of one annealing step go? A profile of v two fast shows about two thirds of a millisecond per step: the fused update kernel takes the largest share, then the two large half-precision matrix products, the two small products, and about fifty small kernels. Each large piece is already close to a hardware limit: the update kernel runs as fast as a kernel that only copies the same bytes, and the forward product reaches over ninety percent of the G P U's half-precision peak. So a faster step needs fewer bytes or fewer launches. The graph loop does both: the update kernel moves thirty two instead of forty four bytes per mirror, the small products use the faster TF32 mode, and the scaling of the half-precision field is decided on the G P U, so the whole step becomes one CUDA graph replay. A hologram then takes about one point two seconds for v two fast settings and two seconds for v two deep, instead of one and a half and two and a half.
+
+%% SLIDE
+\begin{frame}{Most mirrors stop mattering early}
+\begin{center}
+{\small\begin{tabular}{@{}lcccccccc@{}}
+\toprule
+Step (of 2000) & 0 & 100 & 300 & 500 & 800 & 1000 & 1300 & 1600\\
+\midrule
+Not yet saturated ($|\theta/T|<9$) & $100\,\%$ & $25\,\%$ & $12\,\%$ & $6.6\,\%$ & $3.1\,\%$ & $0.85\,\%$ & $0.06\,\%$ & $0.01\,\%$\\
+\bottomrule
+\end{tabular}}
+\end{center}
+\vspace{6pt}
+\begin{itemize}\setlength{\itemsep}{4pt}
+\item For $|\theta/T|\gtrsim9$ the sigmoid is flat: the mirror is already on or off as far as the field is concerned, and since $T$ only falls, it stays there.
+\item After a twentieth of the steps, three quarters of the $3.1$ million mirrors no longer change the field, yet the dense loop reads and writes all of them every step.
+\end{itemize}
+\vspace{4pt}
+\intu{Like re-checking a finished crossword square by square at every new clue. Where it stops: a mirror that saturates in the wrong direction could in principle be pulled back by Adam in the dense loop, but not once it is frozen. The quality comparison tests whether that matters.}
+\end{frame}
+%% SAY
+To go much faster we need fewer mirrors, and here the sigmoid factor from part three returns. Once theta over T exceeds about nine, the sigmoid is flat: that mirror is already on or off as far as the field is concerned, and because the temperature only falls, it stays there. The table tracks the fraction of mirrors not yet in that range along the standard anneal. After one hundred of two thousand steps, only a quarter remain undecided; by step one thousand, less than one percent. So after a twentieth of the run, three quarters of the three million mirrors no longer change the field, yet the dense loop keeps reading and writing all of them at every step. It is like re-checking a finished crossword square by square at every new clue. The picture has one limit: a mirror that saturated in the wrong direction could in principle still be pulled back by Adam in the dense loop, but not once it is frozen. The quality comparison is the test of whether that matters.
+
+%% SLIDE
+\begin{frame}{The active-set loop (\code{\_active})}
+\begin{enumerate}\setlength{\itemsep}{4pt}\small
+\item \textbf{Active list.} A mirror with $|\theta/T|>9$ is frozen at its binary value for good; the list is filtered at 17 fixed steps. Thresholds 16, 12, 9, 6 gave the same $\Cmax$; 4 and 3 were clearly worse.
+\item \textbf{Gradient by interpolation.} The back-propagated field contains only the frequencies of the zoom window: band-limited. Computed on a coarse $305\times372$ grid, interpolated to each active mirror with a $6\times6$ least-squares kernel; error $\ee{3.4}{-5}$ of the maximum, below the fp16 rounding of the dense loop.
+\item \textbf{Forward field.} Dense half-precision product while more than $6\,\%$ are active; below that, the frozen field plus an exact sum over the active mirrors.
+\item \textbf{Loss gradient} in five small kernels instead of about 25.
+\item \textbf{Schedule on the GPU}: one CUDA-graph replay per step.
+\end{enumerate}
+\vspace{4pt}
+{\small Per step: $0.5\,$ms while all are active $\to0.2\,$ms near step 250 $\to0.07\,$ms after step 1000. Main loop: $0.29$--$0.31\,$s instead of $1.06$--$1.12\,$s (\code{v2\_fast} settings).}
+\end{frame}
+%% SAY
+The active-set loop keeps the schedule, the loss and the Adam update, and works only on the mirrors that are still undecided. Five ingredients. First, an active list: a mirror past the threshold of nine is frozen at its binary value for good, and the list is filtered at seventeen fixed steps. Thresholds from six to sixteen gave the same crosstalk; four and three were clearly worse. Second, the gradient by interpolation. The error field propagated back to the D M D contains only the spatial frequencies of the small zoom window, so it is band-limited. It is computed on a coarse grid with two small matrix products and interpolated to each active mirror with a six by six least-squares kernel, with an error smaller than the half-precision rounding of the dense loop. That removes the largest matrix product of the step. Third, the forward field uses the dense product while more than six percent of mirrors are active, and below that, the constant field of the frozen mirrors plus an exact sum over the active ones. Fourth, the loss gradient in five small kernels. Fifth, the schedule lives on the G P U, so each step is a single graph replay. The cost per step falls from half a millisecond at the start to seven hundredths of a millisecond late in the run, and the main loop takes about a third of a second instead of a little over one second.
+
+%% SLIDE
+\begin{frame}{Faster loops: time and quality}
+{\footnotesize\begin{tabular}{@{}llcc@{}}
+\toprule
+Solver & Loop & Time (s), 1 / 2 / 3 / 5 of 9 & Median $\Cmax$, 1 / 2 / 3 / 5 of 9 (5 seeds)\\
+\midrule
+\code{v2\_fast} & default & 1.48 / 1.42 / 1.51 / 1.49 & $\ee{5.0}{-8}$ / $\ee{4.5}{-7}$ / $\ee{5.8}{-7}$ / $\ee{8.3}{-7}$\\
+ & graph & 1.22 / 1.17 / 1.20 / 1.20 & $\ee{3.8}{-8}$ / $\ee{4.9}{-7}$ / $\ee{8.0}{-7}$ / $\ee{8.8}{-7}$\\
+ & active & 0.46 / 0.35 / 0.37 / 0.40 & $\ee{6.1}{-8}$ / $\ee{5.2}{-7}$ / $\ee{1.05}{-6}$ / $\ee{8.8}{-7}$\\
+\midrule
+\code{v2\_deep} & default & 2.46 / 2.48 / 2.51 / 2.49 & $\ee{2.2}{-8}$ / $\ee{2.2}{-7}$ / $\ee{4.05}{-7}$ / $\ee{3.4}{-7}$\\
+ & graph & 2.00 / 1.99 / 2.02 / 2.03 & $\ee{2.3}{-8}$ / $\ee{2.2}{-7}$ / $\ee{3.6}{-7}$ / $\ee{3.1}{-7}$\\
+ & active & 0.66 / 0.53 / 0.56 / 0.60 & $\ee{3.1}{-8}$ / $\ee{2.5}{-7}$ / $\ee{5.0}{-7}$ / $\ee{3.2}{-7}$\\
+\bottomrule
+\end{tabular}}
+\vspace{4pt}
+\begin{itemize}\setlength{\itemsep}{2pt}\small
+\item Fifteen seeds on \code{3\_of\_9}: \code{v2\_fast} median $\ee{5.8}{-7}$ (default) $\to\ee{7.4}{-7}$ (graph) $\to\ee{8.7}{-7}$ (active); \code{v2\_deep} $\ee{3.6}{-7}\to\ee{4.0}{-7}$ (graph $\to$ active). Ranges overlap.
+\item Equal on most cases; a possibly real loss on \code{3\_of\_9}. Uniformity and power unchanged.
+\item \textbf{The default methods are bit-identical} to before (SHA-256 of every frame).
+\item \code{v2\_deep\_active} ($0.53$--$0.66\,$s) beats the default \code{v2\_fast} ($1.4$--$1.5\,$s) in every case.
+\end{itemize}
+\end{frame}
+%% SAY
+Here is the result through the library on the four cases: time per hologram and median crosstalk over five seeds, for the default, graph and active loops. The active loop takes about four tenths of a second with v two fast settings and about six tenths with v two deep settings. On quality, remember the earlier lesson: five-seed medians move by tens of percent with changes that only alter rounding, so the cases that seemed to differ were repeated with fifteen seeds. On two of nine and five of nine the loops agree. On three of nine, the v two fast median rises from five point eight times ten to the minus seven with the default loop, to seven point four with the graph loop, to eight point seven with the active loop, and v two deep rises from three point six to four point zero, all with overlapping ranges. So: equal quality on most cases, and a possibly real loss on one. Uniformity and delivered power are unchanged. Importantly, these loops are separate options: the default methods were checked to be bit-identical to before by hashing every frame. And note the practical upshot: v two deep active, at about six tenths of a second, has lower crosstalk than the default v two fast at one and a half seconds, in every case. On the server these are the methods v two fast active and v two deep active.
+
+%% SLIDE
+%% CHAPTER: Part V: Choosing a method
+\begin{frame}{Choosing a method}
+{\scriptsize\begin{tabularx}{\textwidth}{@{}lcc>{\raggedright\arraybackslash}X@{}}
+\toprule
+Method & Time (s) & $\Cmax$ (1 to 5 of 9) & Use when\\
+\midrule
+\code{simple} & 0.02 & $\ee{7}{-3}$ to $1$ & never for addressing; quick alignment only\\
+\code{random} & 0.02 & $\ee{1.0}{-5}$ to $\ee{2.1}{-4}$ & a pattern is needed at once and $10^{-5}$--$10^{-4}$ is acceptable\\
+\code{ifta} & 1.7 & $\ee{2.5}{-6}$ to $\ee{2.4}{-5}$ & continuity with earlier work is required\\
+\code{gradient} & 0.5 & $\ee{1.1}{-6}$ to $\ee{1.3}{-5}$ & ion positions not known or not fixed (whole window kept clean)\\
+\code{callum} & 12.6 & $\ee{6.4}{-7}$ to $\ee{1.6}{-5}$ & reference to the earlier prototype only\\
+\code{unified\_v2} & 2.5--2.9 & $\ee{8.7}{-8}$ to $\ee{2.0}{-6}$ & ion sites known, no CUDA GPU\\
+\code{v2\_fast} & 1.5 & $\ee{3.9}{-8}$ to $\ee{1.0}{-6}$ & ion sites known; the standard choice\\
+\code{v2\_deep} & 2.5 & $\ee{2.4}{-8}$ to $\ee{4.2}{-7}$ & ion sites known, lowest crosstalk wanted\\
+\code{v2\_fast\_active} & 0.35--0.46 & $\ee{6.1}{-8}$ to $\ee{1.05}{-6}$ & time matters most; not yet tested on the DMD\\
+\code{v2\_deep\_active} & 0.53--0.66 & $\ee{3.1}{-8}$ to $\ee{5.0}{-7}$ & better than \code{v2\_fast} in less than half the time; not yet tested on the DMD\\
+\bottomrule
+\end{tabularx}}
+\vspace{4pt}
+{\small \textbf{Locating the ions}: no dark sites, positions change each step $\Rightarrow$ \code{gradient}. \textbf{Addressing a known chain}: \code{v2\_fast} by default, \code{v2\_deep} when an extra second is affordable, \code{v2\_deep\_active} when time matters.}
+\end{frame}
+%% SAY
+Now the practical guide. This table condenses everything into a recommendation per situation. Simple is for alignment only. Random gives a pattern immediately if ten to the minus five is acceptable, and is also used for the secondary gratings. I F T A is for continuity with earlier and published work. Callum is a reference only. Unified v two is for when there is no CUDA G P U. Two situations deserve explicit mention. When you are first locating the ions in a new chain, and a single tight beam is scanned in x and y, there are no dark sites to protect and the positions change at every step, so the ion-aware solvers do not apply. Use gradient: it keeps the entire window clean and takes half a second per position. Once the sites are known, v two fast is the default and v two deep is the choice when an extra second is affordable. Both need the list of all sites. And when time per hologram matters, v two deep active gives lower crosstalk than v two fast in less than half the time, with the caveat that the active methods have not yet been run on the D M D.
+
+%% SLIDE
+\begin{frame}{Use through the DMD server}
+\code{compute\_hologram(positions, beam\_waist=15e-6, method="random", N=None, r=10, double\_pass=False, packed=True, s=None)}
+\vspace{4pt}
+
+{\small\begin{tabular}{@{}l>{\raggedright\arraybackslash}p{5.6cm}l@{}}
+\toprule
+\code{method} & Parameters used & Defaults\\
+\midrule
+\code{random} & \code{r} & $r=10$\\
+\code{ifta} & \code{N}, \code{s} & $N=2000$, $s=1.0$\\
+\code{gradient} & \code{N}, \code{s} & $N=500$, $s=1.3$\\
+\code{v2\_*} and variants & all ion sites, via \code{set\_ion\_sites(sites)} & as in the solver table\\
+\bottomrule
+\end{tabular}}
+\vspace{4pt}
+\begin{itemize}\setlength{\itemsep}{2pt}\small
+\item Default method \code{random}, default waist $15\um$. For a $1\um$ waist at the Bloodstone ions: \code{beam\_waist=16.854e-6}.
+\item \code{ifta} default $s=1.0$ is historical; $s=1.3$ delivers $1.69\times$ the power.
+\item Since 14 December: always the double-pass frame on a $1600\times1960$ model; \code{v2\_fast} about $1.5\,$s, \code{v2\_deep} about $2.5\,$s; first call adds about $1\,$s of GPU set-up.
+\item The server currently uses unit illumination amplitude.
+\end{itemize}
+\end{frame}
+%% SAY
+On the D M D server, a pattern is computed with compute hologram, given the spot positions in I P one, a beam waist, and a method. Points to observe. The default method of the call is random and the default waist is fifteen micrometres; for a one micrometre waist at the Bloodstone ions you must pass a beam waist of sixteen point eight five four micrometres. The ion-aware methods need all ion sites, set beforehand with set ion sites. The server's default scale of one for I F T A reproduces the historical setting; one point three delivers one point six nine times the power. Since fourteen December the server always computes the double-pass frame on a sixteen hundred by nineteen sixty model; on it, v two fast takes about one and a half seconds and v two deep about two and a half, and the first call after start-up adds about a second of G P U initialization. And remember that the server currently uses unit illumination amplitude.
+
+%% SLIDE
+%% CHAPTER: Part V: Limitations and summary
+\begin{frame}{Limitations: the model}
+Scalar, paraxial Fourier model of ideal on/off mirrors with measured amplitude and phase. Absent, and expected to add light at the dark sites on the bench:
+\begin{itemize}\setlength{\itemsep}{4pt}
+\item Light from \textbf{off mirrors}, mirror gaps and edges, and scatter. It does not pass through the hologram and is not cancelled.
+\item \textbf{Calibration-map errors}: $10^{-7}$ in intensity is a residual field of $3\times10^{-4}$ of the peak amplitude.
+\item \textbf{The optics after IP1}: relay aberrations only as far as they are in the measured maps; no relay scatter or ghosts.
+\item Mirror tilt and flatness variations; pattern-dependent efficiency beyond the scalar model.
+\end{itemize}
+\vspace{4pt}
+\caut{Published camera measurements with IFTA: $10^{-4}$ (Shih) and $10^{-5}$ (Mahato and Islam). The simulated IFTA values here are $10^{-6}$--$10^{-5}$. That gap shows how much came from effects outside the model, and cautions against expecting the simulated $10^{-7}$ on the bench without further work.}
+\end{frame}
+%% SAY
+Now the limitations, which are as important as the results. The results rest on a scalar, paraxial Fourier model of ideal on-off mirrors with a measured amplitude and phase. Several effects are absent from it, and each can be expected to add light at the dark sites on the bench. Light from off mirrors and from the gaps and edges of the mirrors, and scatter from surfaces, does not pass through the hologram and is not cancelled by it. Errors in the calibration maps matter enormously: cancelling to ten to the minus seven in intensity means a residual field of only three times ten to the minus four of the peak amplitude. The model ends at I P one, so relay aberrations enter only as far as they are in the measured maps. And mirror tilt and flatness variations are not modelled. For orientation: published camera measurements with I F T A holograms are at ten to the minus four, and ten to the minus five with the additional measures of Mahato and Islam. The simulated I F T A values here are ten to the minus six to ten to the minus five. That gap shows how much of the measured crosstalk came from effects outside the model, and it cautions against expecting the simulated ten to the minus seven to appear on the bench without further work.
+
+%% SLIDE
+\begin{frame}{Limitations: the evidence and the software}
+\begin{columns}[T]
+\begin{column}{0.48\textwidth}
+\textbf{The evidence}
+\begin{itemize}\setlength{\itemsep}{3pt}\small
+\item One apparatus, one data set; chains of nine and twenty; four addressing patterns each.
+\item Twenty-ion results from a prototype; $5\,\%$ non-uniformity.
+\item The contributions of the individual ingredients not separated at $N=2000$.
+\item $\Cmax$ is a disc average; an ion samples a much smaller region. A metric matched to the ion wave packet has not been used.
+\end{itemize}
+\end{column}
+\begin{column}{0.5\textwidth}
+\textbf{Open items in the software}
+\begin{itemize}\setlength{\itemsep}{3pt}\small
+\item Server: unit amplitude, and a different phase sign convention; reconcile against a measurement.
+\item Sub-second solves exist (\code{\_active}) but are compared only in simulation on nine ions, and are slightly worse on one case.
+\item No cheap update for moved ions; the tolerance cache and warm start exist only in benchmark scripts.
+\item The uniformity term of the refinement may cost $4$--$12\times$ in $\Cmax$; examined in one check only.
+\end{itemize}
+\end{column}
+\end{columns}
+\end{frame}
+%% SAY
+The limits of the evidence: one apparatus and one data set, chains of nine and twenty sites, four addressing patterns each. The twenty-ion results come from a short prototype and show five percent non-uniformity. The contributions of the individual ingredients of the production solvers were not separated at two thousand steps. And C max is a disc average, while an ion samples the light over the much smaller extent of its motion; a metric matched to the actual ion wave packet has not been used. The open items in the software: the server does not yet use the measured amplitude map, and its sign convention for the phase maps differs from the benchmark scripts; both must be reconciled against a measurement before the simulated numbers can be expected to apply to server-generated patterns. Sub-second solves now exist, but were compared only in simulation on the nine-ion chain. Moved ions cannot be handled cheaply, and the cache and warm start live only in benchmark scripts. And the uniformity term of the refinement may be costing a factor of four to twelve in crosstalk, which deserves a proper study.
+
+%% SLIDE
+\begin{frame}{A verification sequence}
+\begin{enumerate}\setlength{\itemsep}{8pt}
+\item \textbf{Camera in an image plane, high dynamic range.} Compare IFTA, \code{gradient} and \code{v2\_deep} patterns for the same target. Tests the model up to that plane and shows the stray-light floor.
+\item \textbf{Shifted and perturbed patterns.} Check that the ranking of methods survives small changes of position and a recalibration of the maps.
+\item \textbf{Ion as detector.} Scattering rate of an ion at a dark site relative to an addressed site (as in Motlakunta \emph{et al.}). Only this measurement contains the complete optical path.
+\item If the measured crosstalk is limited by the model and not by stray light, \textbf{correct the model with the measurements} (camera-in-the-loop calibration). Not yet attempted.
+\end{enumerate}
+\end{frame}
+%% SAY
+So what is the natural order of experimental checks? First, a camera in an image plane, with high dynamic range: compare I F T A, gradient and v two deep patterns for the same target. That tests the model up to that plane and reveals the floor set by stray light. Second, shifted and perturbed patterns: check that the ranking of methods survives small changes of position and a recalibration of the maps. Third, the ion as detector: measure the scattering rate of an ion at a dark site relative to an addressed site, as Motlakunta and colleagues did. Only this measurement contains the complete optical path. Fourth, if the measured crosstalk turns out to be limited by the model rather than by stray light, the model can be corrected with the measurements themselves, in the manner of camera-in-the-loop calibration. That has not been attempted yet.
+
+%% SLIDE
+\begin{frame}{Summary}
+\begin{itemize}\setlength{\itemsep}{6pt}
+\item A binary hologram is a problem of \textbf{placing an unavoidable error where it does no harm}.
+\item IFTA does this for a window by alternating projections.
+\item Annealed gradient descent on an explicit loss does the same three times faster, and makes the definition of ``harm'' a design choice.
+\item Defining harm by the ion sites, choosing the spot phases, and polishing with exact single-mirror flips lowers the simulated worst-case crosstalk on the nine-ion benchmark from $10^{-6}$--$10^{-5}$ (IFTA) to $2\times10^{-8}$--$4\times10^{-7}$ (\code{v2\_deep}, medians), and triples the power delivered to five ions.
+\item The active-set loop brings that quality to about $0.4$--$0.6\,$s, equal on most cases.
+\end{itemize}
+\vspace{6pt}
+\keybox{The open question}{Whether the bench follows the simulation. The verification sequence is the way to answer it.}
+\end{frame}
+%% SAY
+To summarize. A binary hologram is a problem of placing an unavoidable error where it does no harm. I F T A does this for a window, by alternating projections. Minimizing an explicit loss by annealed gradient descent does the same three times faster, and turns the definition of harm into a design choice. Defining harm by the ion sites, choosing the spot phases for an efficient hologram, and polishing the binary pattern with exact single-mirror flips lowers the simulated worst-case crosstalk on the nine-ion Bloodstone benchmark from ten to the minus six to ten to the minus five for I F T A, down to two times ten to the minus eight to four times ten to the minus seven for v two deep, and triples the power delivered to five ions. The active-set loop then brings that quality to well under a second, equal on most cases. Whether the bench follows the simulation is the open question, and the verification sequence is the way to answer it. Thank you for listening.

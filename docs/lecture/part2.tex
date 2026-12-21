@@ -1,0 +1,162 @@
+%% SLIDE
+%% CHAPTER: Part II: Why binarization is hard
+\begin{frame}{Binarization error is unavoidable; its location is not}
+\begin{itemize}\setlength{\itemsep}{5pt}
+\item Any binary pattern is the grey-scale hologram plus an error: $h=h^{\mathrm{id}}+e$, with $e_j\in\{-h^{\mathrm{id}}_j,\,1-h^{\mathrm{id}}_j\}$. For $h^{\mathrm{id}}_j=0.3$ the error is $-0.3$ or $+0.7$.
+\item The optics are linear: $g=\M(Ah^{\mathrm{id}})+\M(Ae)$.
+\item By Parseval, the total power of the error field is fixed once the pattern is chosen, and comparable to the first order. It cannot be removed, only \textbf{moved}.
+\item Very little of the image plane matters: the spots occupy a few hundred $\mu$m of a $12\,$mm plane, and a spatial filter in IP1 blocks the rest.
+\end{itemize}
+\vspace{4pt}
+\intu{Noise shaping. A converter with only two voltage levels reproduces music because it pushes its switching error to frequencies a filter removes. A binary hologram does the same in space. Where the analogy stops: every mirror contributes to every image point, so the pattern must be found by a global optimization, not one sample at a time.}
+\end{frame}
+%% SAY
+Part two. Why is binarization the hard part? Any binary pattern can be written as the ideal grey-scale hologram plus an error. That error is not small: a mirror whose ideal value is zero point three must become either zero or one, an error of minus zero point three or plus zero point seven. Because the optics are linear, the image-plane field is the ideal field plus the transform of the error. By Parseval's theorem, the total power of that error field over the whole image plane is fixed once the pattern is chosen, and it is comparable to the power in the first order. It cannot be removed. It can only be moved. The way out is that very little of the image plane matters. The spots occupy a few hundred micrometres of a plane twelve millimetres wide, and a spatial filter blocks everything else. A helpful picture is noise shaping in audio: a converter with only two voltage levels still plays music cleanly, because it pushes its switching error to high frequencies that a filter removes. A binary hologram does the same in space. The analogy stops at one point: an audio converter decides one sample at a time, but in a hologram every mirror contributes to every image point, so the pattern has to be found by a global optimization.
+
+%% SLIDE
+\begin{frame}{The signal window and the count of unknowns}
+\begin{columns}[T]
+\begin{column}{0.5\textwidth}
+\begin{itemize}\setlength{\itemsep}{4pt}
+\item IFTA and the baseline gradient method prescribe the field in a window $W$ of $2000\times500\um$ around the first order: $65\times420$ points, $27{,}300$ complex samples.
+\item $54{,}600$ real conditions; $3{,}136{,}000$ binary unknowns: about $57$ per condition.
+\item The surplus makes low error possible, and makes the solution far from unique.
+\item The nine-ion chain fits in the window; the twenty-ion chain does not. The ion-aware solvers use a zoom grid instead.
+\end{itemize}
+\end{column}
+\begin{column}{0.48\textwidth}
+\begin{tikzpicture}[x=0.62mm,y=0.62mm]
+  \draw[thick,fill=black!3] (0,0) rectangle (104,60);
+  \node[font=\tiny,anchor=north west] at (1.5,58.5){IP1: $12.2\times12.2\,$mm};
+  \fill[black!55] (52,30) circle (1.7);
+  \node[font=\tiny,anchor=west] at (54.5,30){0th order (blocked)};
+  \draw[thick,cGood,fill=cGood!14] (14,40) rectangle (45,48);
+  \foreach \i in {-2,...,2}{\fill[cGood] (29.5+\i*2.6,44+\i*0.6) circle (0.75);}
+  \node[font=\tiny,cGood,anchor=north] at (29.5,39.5){window $W$};
+  \fill[cWarn!65] (78,16) circle (1.7);
+  \node[font=\tiny,cWarn,anchor=east] at (75,16){conjugate order};
+  \foreach \p in {(8,8),(20,18),(63,50),(88,42),(94,10),(40,11),(79,53),(11,29),(68,28),(26,53),(92,28),(50,10)}{
+    \fill[cAccent!55] \p circle (0.65);}
+  \node[font=\tiny,cAccent,anchor=west] at (3,4){noise pushed outside $W$};
+\end{tikzpicture}
+\end{column}
+\end{columns}
+\end{frame}
+%% SAY
+I F T A and the baseline gradient method prescribe the field inside a rectangular signal window around the first order, two millimetres by half a millimetre. On the native grid that is sixty five rows by four hundred twenty columns, twenty seven thousand three hundred complex samples, or fifty four thousand six hundred real conditions. The unknowns are three point one million binary mirror states, about fifty seven per condition. That surplus is what makes low error possible. It also means the solution is far from unique: very many binary patterns give nearly the same field in the window. The algorithms differ in which of these patterns they find, how fast, and by what measure of error. The picture on the right shows the idea: the window around the first order is kept clean, and the binarization noise is pushed out into the rest of the plane, which is blocked. The nine-ion chain fits inside this window; the twenty-ion chain does not, which is one reason the ion-aware solvers later abandon the rectangle and use a square zoom grid around the chain.
+
+%% SLIDE
+\begin{frame}{The noise floor of randomized binarization}
+\begin{itemize}\setlength{\itemsep}{5pt}
+\item \code{random} makes no attempt to move the error. Each mirror fluctuates independently around its mean, with variance $G_j(1-G_j)$.
+\item That fluctuation becomes a random-phase field spread uniformly over the image plane:
+\[ \frac{\mathbb E|\delta g|^2}{|g_{\mathrm{peak}}|^2}\;\sim\;\frac{1}{K_{\mathrm{eff}}},\qquad K_{\mathrm{eff}}\approx\text{number of mirrors contributing to the spot.} \]
+\item The numerator grows with the number of mirrors, the denominator with its square.
+\item One spot: about $1.7\times10^5$ mirrors inside $\rho_0$ $\Rightarrow$ floor near $10^{-5}$.
+\item Measured: $\ee{1.0}{-5}$ (one ion) to $\ee{2.1}{-4}$ (five ions, equal phases).
+\end{itemize}
+\vspace{4pt}
+\keybox{Consequence}{The floor is set by the optics; different random numbers do not lower it. Getting below it needs correlated errors that cancel inside the region of interest, which is what the iterative methods build.}
+\end{frame}
+%% SAY
+Now the noise floor of the random method. It makes no attempt to move the error; it relies on the error being spread evenly. Its mean pattern is right. But each mirror fluctuates independently about its mean, and those fluctuations transform into a field of random phase spread uniformly over the whole image plane. Relative to the peak of a spot, its expected intensity is roughly one over the number of mirrors that contribute to the spot. The reason is that the noise adds up incoherently, growing in proportion to the number of mirrors, while the spot adds up coherently, growing with the square. For one spot of the benchmark, about one hundred seventy thousand mirrors lie within the spot radius on the D M D, which puts the floor near ten to the minus five. The measured values are one times ten to the minus five for one addressed ion, rising to two times ten to the minus four for five, because with several equal-phase spots the useful signal is reduced by the normalization we saw earlier. This floor is set by the optics; drawing different random numbers does not lower it. Getting below it needs patterns whose errors are correlated so that they cancel inside the region of interest. That is what the iterative methods construct.
+
+%% SLIDE
+%% CHAPTER: Part II: How results are measured
+\begin{frame}{What is measured: quantities at the ion sites}
+\begin{itemize}\setlength{\itemsep}{4pt}
+\item Every result: the final \textbf{binary} pattern, propagated in double precision, independent of the solver. Relaxed patterns are never reported.
+\item Intensity on the fine grid; $\bar I_i$ = mean over the disc of radius $w_0$ around site $i$.
+\end{itemize}
+\[
+\Cmax=\frac{\max_{i\ \text{dark}}\bar I_i}{\min_{k\ \text{addressed}}\bar I_k}\qquad
+U=\frac{\max_k\bar I_k-\min_k\bar I_k}{\operatorname{mean}_k\bar I_k}
+\]
+\begin{itemize}\setlength{\itemsep}{4pt}
+\item $\Cmax$: brightest dark ion against weakest addressed ion: conservative. A ratio of \emph{disc averages}; against the peak it would be about $2.3$ times lower.
+\item \textbf{1D centre value}: intensity along the chain at the sample nearest each dark ion centre, against the mean addressed peak. Stricter.
+\item The best solvers are also evaluated on the grid shifted by half a sample, which the optimizer never sees.
+\end{itemize}
+\end{frame}
+%% SAY
+Before comparing algorithms we must be precise about what is measured. Every result in the document is obtained the same way: the final binary pattern is propagated through the model in double precision, independently of the solver that produced it. Numbers from the smooth, intermediate patterns during optimization are never reported. On the fine grid, for each ion site, we average the intensity over a disc with a radius of one waist. C max is the brightest non-addressed ion divided by the weakest addressed ion, so it is conservative. Note that it is a ratio of disc averages. The disc reaches out to where the Gaussian has fallen to e to the minus two, so the addressed average is lower than the peak; measured against the peak instead, the same patterns would give values about two point three times lower. U is the non-uniformity of the addressed spots. A stricter view of the dark sites is the one-dimensional centre value: the intensity along the chain axis at the sample nearest each dark ion's centre. And to check that a low C max is not an artefact of the sample points, the best solvers are also evaluated on the grid shifted by half a sample, which the optimizer never sees.
+
+%% SLIDE
+\begin{frame}{Delivered power, and why fidelity can mislead}
+\begin{itemize}\setlength{\itemsep}{4pt}
+\item $\etaspots$: power in the window pixels where the ideal intensity exceeds $1\,\%$ of its peak, divided by the \textbf{incident} power. Typically $0.1$--$0.5\,\%$.
+\item Fidelity $F=\frac{|\langle r,g\rangle|^2}{\langle r,r\rangle\langle g,g\rangle}$ and $\IXmax=\frac{\max_W|g-cr|^2}{\max_W|cr|^2}$ describe the whole window.
+\end{itemize}
+\vspace{2pt}
+\caut{Efficiency relative to \emph{reflected} power is misleading: switching off useless mirrors raises it without delivering more light. \code{1\_of\_9}, $s=1.3$: IFTA $0.119$ vs gradient $0.139$, yet $\etaspots=0.3575\,\%$ vs $0.3578\,\%$.}
+\vspace{6pt}
+
+\caut{A high fidelity does not imply low crosstalk. $F=0.999$ leaves $10^{-3}$ of the window power as error. Spread over $27{,}300$ pixels or concentrated on one ion: four orders of magnitude in $\Cmax$, no difference in $F$. The best ion-aware solvers reach the lowest $\Cmax$ with $F\approx0.98$.}
+\end{frame}
+%% SAY
+How much light arrives? Eta spots is the power in the pixels of the window where the ideal intensity exceeds one percent of its peak, divided by the incident power. It answers the practical question, and it is of order a tenth to half a percent in all cases, for the geometric reasons we saw. Two cautions here are worth remembering. First, earlier reports used an efficiency relative to the power reflected by the on mirrors. A pattern can raise that number just by switching off mirrors that only feed the blocked region, without delivering any more light. On one of nine, I F T A and the gradient method differ in that number, zero point one one nine against zero point one three nine, but deliver the same power to the spot. So this document compares delivered power with eta spots only. Second, a high fidelity does not imply low crosstalk. A fidelity of zero point nine nine nine leaves one thousandth of the window power in the error field. Whether that is spread thinly over twenty seven thousand pixels, or concentrated on one ion, makes four orders of magnitude of difference in C max and none in fidelity. In fact the best ion-aware solvers reach the lowest crosstalk with a fidelity of only about zero point nine eight: they deliberately allow errors where there is no ion.
+
+%% SLIDE
+\begin{frame}{Single runs, medians, and timing}
+\begin{itemize}\setlength{\itemsep}{6pt}
+\item The solvers are \textbf{deterministic}: the same inputs give the same pattern.
+\item But the outcome is \textbf{sensitive}: a perturbation of $10^{-3}$ in the initial values, or a change of floating-point precision, leads to another local optimum. At the $10^{-7}$ level $\Cmax$ varies by a factor of two to three.
+\item Two kinds of numbers, always labelled:
+  \begin{itemize}
+  \item \textbf{single run}: the one default, unperturbed solve;
+  \item \textbf{median}: over several solves with Gaussian noise of standard deviation $10^{-3}$ added to the start.
+  \end{itemize}
+\item Times: wall clock on an RTX 5060 Ti, GPU synchronized, after warm-up; one-time matrix construction excluded.
+\end{itemize}
+\vspace{6pt}
+\keybox{Rule of thumb}{A difference of less than about a factor of two between two single solves carries no information.}
+\end{frame}
+%% SAY
+One more ground rule, and it runs through the whole of part five. The solvers are deterministic: the same inputs always give the same pattern. Yet the outcome is very sensitive. A perturbation of one part in a thousand in the initial values, or a change of floating-point precision, leads the optimizer to a different local optimum, and at the ten to the minus seven level C max varies by a factor of two to three between such runs. So the document gives two kinds of numbers and always labels them. A single run is the one default, unperturbed solve. A median is taken over several solves whose starting values were perturbed by a tiny amount of noise. The two must not be mixed. Times are wall-clock solve times on an R T X fifty sixty T I graphics card, after a warm-up run. The practical rule of thumb is simple: a difference of less than about a factor of two between two single solves tells you nothing.
+
+%% SLIDE
+%% CHAPTER: Part II: The IFTA baseline
+\begin{frame}{The baseline: the iterative Fourier transform algorithm}
+\begin{columns}[T]
+\begin{column}{0.52\textwidth}
+Gerchberg--Saxton $\to$ Wyrowski $\to$ Shih \emph{et al.}: alternate between the two planes and impose what is known in each.
+\begin{itemize}\setlength{\itemsep}{2pt}
+\item DMD plane: real, between 0 and 1, finally binary.
+\item Image plane: target $P$ inside $W$; \textbf{free outside}. The freedom outside is where the error goes.
+\end{itemize}
+\medskip
+\textbf{One iteration}
+\begin{enumerate}\setlength{\itemsep}{1pt}
+\item $q=\RE(U/A)$
+\item clamp: $q\to1$ if $q>1-\tau_i$, $q\to0$ if $q<\tau_i$, with $\tau_i$ rising to $\tfrac12$
+\item $g=\mathcal F^{-1}(Aq)$ on the full array
+\item $g\to P$ inside $W$
+\item $U=\mathcal F(g)$
+\end{enumerate}
+\end{column}
+\begin{column}{0.46\textwidth}
+\intu{Alternating projections. Two sets: patterns the DMD can show, and patterns that give the right field in the window. Step from one to the nearest point of the other and back. With convex sets this would converge; the binary set is not convex, so clamping is introduced gradually, and the result depends on the schedule.}
+\end{column}
+\end{columns}
+\end{frame}
+%% SAY
+Now the baseline. Iterative Fourier transform algorithms descend from the Gerchberg Saxton method: alternate between two planes linked by a Fourier transform, and impose in each plane what is known there. Wyrowski formulated the version for quantized holograms with a constrained window and a free surrounding region, and Shih and colleagues adapted it to ion addressing. In the D M D plane the pattern must be real, between zero and one, and finally binary. In the image plane the field must equal the target inside the window, and it is free outside. That freedom is essential: it is where the binarization error goes. One iteration does five things: go back to a real pattern by dividing out the illumination and taking the real part; clamp values that are already close to zero or one, with a threshold that rises linearly so that in the last iteration every mirror is binary; propagate to the image plane with a full transform; replace the field inside the window by the target; and propagate back. The picture is alternating projections between two sets, the patterns the device can show and the patterns that give the right field. If both sets were convex this would converge. The binary set is not convex, so the clamping is introduced gradually, and the result depends on the schedule.
+
+%% SLIDE
+\begin{frame}{IFTA: cost, performance, and what limits it}
+\begin{itemize}\setlength{\itemsep}{4pt}
+\item Two full transforms per iteration: $0.84\,$ms. $N=2000$: $1.67$--$1.68\,$s.
+\item Bloodstone benchmark: $\Cmax$ from $\ee{2.5}{-6}$ (one ion) to $\ee{2.4}{-5}$ (five ions).
+\end{itemize}
+\vspace{4pt}
+\textbf{Three limits that motivate the rest}
+\begin{enumerate}\setlength{\itemsep}{5pt}
+\item \textbf{No objective function.} It imposes constraints in turn; it cannot be told that an error at an ion matters more than one between ions, or that the largest error matters more than the average.
+\item \textbf{The window is treated uniformly}: all $27{,}300$ pixels alike, although the ions occupy a few hundred.
+\item \textbf{The cost per iteration is two full transforms}, although only about one per cent of the image plane is of interest.
+\end{enumerate}
+\vspace{4pt}
+{\small Part III removes limits 1 and 3; Part IV removes limit 2.}
+\end{frame}
+%% SAY
+Each I F T A iteration needs two full-size Fourier transforms and takes about zero point eight four milliseconds, so the standard two thousand iterations take about one point seven seconds. On the Bloodstone benchmark, its crosstalk ranges from two point five times ten to the minus six for one addressed ion to two point four times ten to the minus five for five. Three properties limit it, and they motivate the rest of the document. First, there is no objective function. The iteration imposes constraints in turn; there is no way to tell it that an error at an ion is worse than an error between ions, or that the largest error matters more than the average. Second, the window is treated uniformly: all twenty seven thousand pixels are constrained equally, although the ions occupy only a few hundred of them. Third, each iteration costs two full transforms, although only about one percent of the image plane is of interest. Part three removes the first and third limits. Part four removes the second.

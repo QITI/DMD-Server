@@ -1,0 +1,2400 @@
+1
+00:00:00,400 --> 00:00:01,049
+Welcome.
+
+2
+00:00:01,269 --> 00:00:11,581
+This lecture walks through the monograph Binary D M D Holography for Low-Crosstalk Trapped-Ion Addressing, written in the QITI lab in December 2026.
+
+3
+00:00:11,801 --> 00:00:24,693
+The document explains how a digital micromirror device, a chip of about four million tiny mirrors, can shape a laser beam into spots on individual trapped ions, and how the pattern on that chip is computed.
+
+4
+00:00:24,913 --> 00:00:36,046
+One point before we begin, and it applies to every number you will hear: all performance figures in this lecture come from simulation, using the measured wavefront of the Bloodstone apparatus.
+
+5
+00:00:36,266 --> 00:00:39,625
+None of them has yet been confirmed on a camera or on ions.
+
+6
+00:00:40,825 --> 00:00:43,568
+The lecture follows the five parts of the document.
+
+7
+00:00:43,788 --> 00:00:54,313
+Part one sets up the physics: why we care about light leaking onto neighbouring ions, and how a lens, an array of on-off mirrors, and a grating pattern together make focused spots.
+
+8
+00:00:54,533 --> 00:01:07,080
+Part two explains why the on-off nature of the mirrors is the real difficulty, defines exactly how results are judged, and describes the baseline algorithm, the iterative Fourier transform algorithm.
+
+9
+00:01:07,300 --> 00:01:12,874
+Part three replaces that baseline with gradient descent on a smooth version of the problem.
+
+10
+00:01:13,094 --> 00:01:16,604
+Part four makes the solver aware of where the ions actually are.
+
+11
+00:01:16,824 --> 00:01:23,889
+Part five reports the simulated results, the speed, how to pick a method on the DMD server, and the limitations.
+
+12
+00:01:24,109 --> 00:01:30,160
+The thread that connects them is simple: every step removes one specific limitation of the step before it.
+
+13
+00:01:31,360 --> 00:01:32,783
+Start with the physical goal.
+
+14
+00:01:33,003 --> 00:01:43,094
+In a linear Paul trap the ions sit in a chain a few micrometres apart, and many operations must act on one ion, or a chosen subset, without touching the others.
+
+15
+00:01:43,314 --> 00:01:54,166
+For ytterbium one seventy one, the three hundred sixty nine and a half nanometre transition is used for Doppler cooling, for optical pumping, which resets the state, and for detection.
+
+16
+00:01:54,386 --> 00:01:55,686
+This light is resonant.
+
+17
+00:01:55,906 --> 00:02:01,425
+An ion that absorbs and re-emits even a single photon generally loses its qubit state.
+
+18
+00:02:01,645 --> 00:02:12,008
+So if the addressed ion scatters N photons during an operation, and a neighbour sees a fraction C of the addressed intensity, the neighbour scatters about C times N photons.
+
+19
+00:02:12,228 --> 00:02:17,409
+Detection scatters many photons, so the neighbour is protected only if C is very small.
+
+20
+00:02:17,629 --> 00:02:23,885
+This ratio C, the relative intensity crosstalk, is the central figure of merit of the whole document.
+
+21
+00:02:24,105 --> 00:02:26,360
+The target is ten to the minus six and below.
+
+22
+00:02:27,560 --> 00:02:29,073
+Why ten to the minus six?
+
+23
+00:02:29,293 --> 00:02:34,754
+The reference point is the experiment of Motlakunta and colleagues in 2024.
+
+24
+00:02:34,974 --> 00:02:54,314
+With a measured crosstalk of about eight times ten to the minus five, at four beam waists, that is six micrometres, a neighbouring qubit was preserved with a fidelity above ninety nine point nine percent while another qubit was reset, and above ninety nine point six percent while detection light was applied for eleven microseconds.
+
+25
+00:02:54,534 --> 00:03:00,648
+Lower crosstalk translates directly into higher preservation fidelity, or longer allowed exposure.
+
+26
+00:03:00,868 --> 00:03:03,144
+One caution matters for the rest of the lecture.
+
+27
+00:03:03,364 --> 00:03:06,075
+The figure of merit is a ratio of intensities.
+
+28
+00:03:06,295 --> 00:03:12,542
+That is right whenever the effect on the neighbour is proportional to local intensity, as for resonant scattering.
+
+29
+00:03:12,762 --> 00:03:24,762
+For coherent operations, where the neighbour responds to the optical field, for example a Raman beam pair with only one beam addressed, the error scales differently and the phase of the residual field matters.
+
+30
+00:03:24,982 --> 00:03:31,898
+Those operations are outside the scope, and the numbers here must not be turned into gate errors without a separate analysis.
+
+31
+00:03:33,098 --> 00:03:53,111
+There are many ways to address single ions: tightly focused beams steered by acousto-optic deflectors, multi-channel modulators with one beam per ion, micro-mechanical mirrors, guided-light systems that reach the ten to the minus four level, integrated photonics, and even coherent cancellation of the leftover light.
+
+32
+00:03:53,331 --> 00:03:58,831
+The holographic approach puts a programmable device in a Fourier plane of the imaging system.
+
+33
+00:03:59,051 --> 00:04:09,565
+One device then produces any number of beams at any positions, and it can correct the aberrations of the optical path at the same time, because both are encoded in the same pattern.
+
+34
+00:04:09,785 --> 00:04:16,067
+Zupancic and colleagues demonstrated this with a binary micromirror device in 2016.
+
+35
+00:04:16,287 --> 00:04:29,087
+Shih and colleagues brought it to trapped ions at three sixty nine point five nanometres in 2021, using an iterative Fourier transform algorithm, and measured crosstalk below ten to the minus four.
+
+36
+00:04:29,307 --> 00:04:36,600
+Mahato and Islam added a double pass on the same chip and secondary gratings, and reached ten to the minus five on a camera.
+
+37
+00:04:36,820 --> 00:04:42,825
+The work in this monograph keeps that optical layout and changes only how the hologram is computed.
+
+38
+00:04:44,025 --> 00:04:47,599
+The contribution comes in four steps, and the lecture follows them.
+
+39
+00:04:47,819 --> 00:04:54,695
+First, annealed gradient descent on a smooth version of the binary pattern, with the gradient computed analytically.
+
+40
+00:04:54,915 --> 00:05:00,049
+Second, a loss function that puts the suppression where the non-addressed ions actually are.
+
+41
+00:05:00,269 --> 00:05:05,368
+Third, choosing the relative phases of the spots so the hologram uses the light efficiently.
+
+42
+00:05:05,588 --> 00:05:09,818
+Fourth, single-mirror flips after binarization, evaluated exactly.
+
+43
+00:05:10,038 --> 00:05:15,868
+The solvers that combine these are called unified v two, v two fast and v two deep in the code.
+
+44
+00:05:16,088 --> 00:05:19,932
+Everything is tested on one fixed problem, the Bloodstone benchmark.
+
+45
+00:05:20,152 --> 00:05:32,946
+It is a chain of nine ions spaced four micrometres apart, addressed by Gaussian spots with a one micrometre waist at the ions, using the wavefront and amplitude maps measured on the Bloodstone apparatus.
+
+46
+00:05:33,166 --> 00:05:47,079
+There are four cases: one of nine addresses the central ion, number four; two of nine addresses ions four and six; three of nine addresses ions three, four and six; and five of nine addresses ions two through six.
+
+47
+00:05:47,299 --> 00:05:50,137
+A twenty-ion chain is used later for scaling.
+
+48
+00:05:51,337 --> 00:05:52,373
+Now the optics.
+
+49
+00:05:52,593 --> 00:06:06,537
+The modulator is a Texas Instruments DLP nine thousand X U V: two thousand five hundred sixty columns by one thousand six hundred rows of square aluminium mirrors, with a pitch of seven point five six micrometres.
+
+50
+00:06:06,757 --> 00:06:09,634
+Each mirror tilts by plus or minus twelve degrees.
+
+51
+00:06:09,854 --> 00:06:15,749
+In the on state it sends light into the optical system; in the off state it sends it to a beam dump.
+
+52
+00:06:15,969 --> 00:06:19,196
+So the pattern is an array of zeros and ones, written h.
+
+53
+00:06:19,416 --> 00:06:27,265
+The laser arriving at mirror j has a complex amplitude A j, and the field leaving the device is simply A j times h j.
+
+54
+00:06:27,485 --> 00:06:33,297
+That is the entire action of the device: it multiplies the incident field by zero or one.
+
+55
+00:06:33,517 --> 00:06:43,836
+In the benchmark configuration the hologram occupies columns zero to nineteen fifty nine; the remaining columns are reserved for a second pass, which we will meet shortly.
+
+56
+00:06:45,036 --> 00:06:50,757
+The D M D sits in a Fourier plane of a lens with a two hundred fifty millimetre focal length.
+
+57
+00:06:50,977 --> 00:06:55,351
+The back focal plane of that lens is the first image plane, called I P one.
+
+58
+00:06:55,571 --> 00:07:12,827
+Two more relay stages image I P one onto the ions, the plane called I P three, with a total magnification of two hundred over two fifty, times forty four point five over six hundred, which is about zero point zero five nine, or one over sixteen point eight five.
+
+59
+00:07:13,047 --> 00:07:26,044
+So a one micrometre waist at the ions corresponds to a waist of sixteen point eight five micrometres in I P one, and the four micrometre ion spacing becomes sixty seven point four micrometres.
+
+60
+00:07:26,264 --> 00:07:31,357
+The hologram computation works entirely between the D M D and I P one.
+
+61
+00:07:31,577 --> 00:07:37,921
+The relay enters only through these two numbers, and every length inside the algorithms is an I P one length.
+
+62
+00:07:39,121 --> 00:07:40,221
+Why a Fourier plane?
+
+63
+00:07:40,441 --> 00:07:49,328
+For a field in the front focal plane of a thin lens, the field in the back focal plane is its Fourier transform, in the paraxial scalar approximation.
+
+64
+00:07:49,548 --> 00:07:58,225
+Intuitively, all light that leaves the D M D in a common direction meets at one point of the image plane, at a distance f times the angle.
+
+65
+00:07:58,445 --> 00:08:03,206
+A spatial frequency on the D M D lands at lambda f times that frequency.
+
+66
+00:08:03,426 --> 00:08:11,752
+With three sixty nine nanometres and two fifty millimetres, lambda f is about nine point two times ten to the minus eight square metres.
+
+67
+00:08:11,972 --> 00:08:28,983
+In the computer, the mirrors sample the Fourier plane, so the natural image-plane sample points are those of the discrete Fourier transform: about four point eight micrometres apart in x and seven point six in y, because the chip is not square, covering twelve point two millimetres.
+
+68
+00:08:29,203 --> 00:08:31,109
+No zero padding is used anywhere.
+
+69
+00:08:31,329 --> 00:08:38,636
+The document writes g equals M of u for the linear map from the D M D field to whatever image-plane points we choose.
+
+70
+00:08:39,836 --> 00:08:42,761
+Three choices of sample points appear in the document.
+
+71
+00:08:42,981 --> 00:08:50,636
+The signal window is a rectangle of the native grid, two millimetres by half a millimetre, sixty five by four hundred twenty points.
+
+72
+00:08:50,856 --> 00:08:52,606
+The baseline algorithms use it.
+
+73
+00:08:52,826 --> 00:09:02,959
+The coarse zoom grid is one hundred twenty eight by one hundred twenty eight points, four point two five micrometres apart, centred on the chain; the ion-aware loss uses it.
+
+74
+00:09:03,179 --> 00:09:12,376
+The fine zoom grid has two hundred fifty six points on a side at two and a half micrometre spacing; the final refinement and all the reported numbers use it.
+
+75
+00:09:12,596 --> 00:09:15,395
+The zoom grids are not subsets of the native grid.
+
+76
+00:09:15,615 --> 00:09:19,553
+The same Fourier sum is simply evaluated at arbitrary positions.
+
+77
+00:09:19,773 --> 00:09:29,144
+That is exact for the pixelated model, and it costs only two matrix products, because the transform kernel factorizes into a row part and a column part.
+
+78
+00:09:29,364 --> 00:09:36,363
+The reverse map, the adjoint, carries a field from the image plane back to the mirrors; it is what gives us the gradient later.
+
+79
+00:09:37,563 --> 00:09:39,456
+What does a focused spot ask of the mirrors?
+
+80
+00:09:39,676 --> 00:09:48,615
+A Gaussian spot in I P one is the Fourier transform of a Gaussian on the D M D, with a radius of lambda f over pi times the waist.
+
+81
+00:09:48,835 --> 00:09:54,032
+For our waist that is one point seven four millimetres, about two hundred thirty mirror pitches.
+
+82
+00:09:54,252 --> 00:09:59,315
+But the illuminated part of the chip is much larger, almost fifteen by twelve millimetres.
+
+83
+00:09:59,535 --> 00:10:02,359
+Two consequences follow, and both come back later.
+
+84
+00:10:02,579 --> 00:10:09,985
+First, the hologram has to shape the amplitude: it must attenuate the beam everywhere outside a region a few millimetres across.
+
+85
+00:10:10,205 --> 00:10:19,902
+Only half a percent to two percent of the illuminated mirrors are on in the final patterns, and only a few tenths of a percent of the incident power reaches the spots.
+
+86
+00:10:20,122 --> 00:10:26,897
+That low efficiency is a property of the geometry and of amplitude modulation, not a flaw of any algorithm.
+
+87
+00:10:27,117 --> 00:10:32,435
+Second, a spot displaced in the image plane is a linear phase ramp across the D M D.
+
+88
+00:10:32,655 --> 00:10:40,356
+Several spots give a sum of such ramps, an interference pattern whose peak value depends strongly on the relative phases of the spots.
+
+89
+00:10:40,576 --> 00:10:42,481
+Part four exploits exactly that.
+
+90
+00:10:43,681 --> 00:10:51,180
+The target is complex-valued, and the incident field carries phase errors, but the D M D can only switch mirrors on and off.
+
+91
+00:10:51,400 --> 00:10:55,141
+How can a binary mask impose a prescribed amplitude and phase?
+
+92
+00:10:55,361 --> 00:10:59,499
+The answer goes back to Brown and Lohmann, and to Lee's binary holograms.
+
+93
+00:10:59,719 --> 00:11:02,952
+A periodic grating diffracts light into discrete orders.
+
+94
+00:11:03,172 --> 00:11:13,472
+Shifting the grating sideways by a fraction of its period shifts the phase of the first-order beam by the same fraction of two pi, and thinning its lines reduces the amplitude.
+
+95
+00:11:13,692 --> 00:11:22,481
+So a grating whose position and line width vary slowly across the aperture produces, in its first order, a beam with any phase and amplitude we like.
+
+96
+00:11:22,701 --> 00:11:24,146
+The other orders are blocked.
+
+97
+00:11:24,366 --> 00:11:35,847
+Written out, the grey-scale Lee hologram is a over two times one plus the cosine of the carrier phase minus psi; that is a zeroth order and two first orders, each carrying a quarter of a.
+
+98
+00:11:36,067 --> 00:11:46,698
+The software uses a period of four mirrors along the diagonal, which puts the first orders about three millimetres from the axis, away from the strong orders of the mirror grid itself.
+
+99
+00:11:46,918 --> 00:11:57,764
+The amplitude to encode is the target divided by the illumination, normalized so the largest value is one, and the phase is the target phase minus the measured aberration.
+
+100
+00:11:57,984 --> 00:12:01,196
+One caution: this normalization sets the efficiency.
+
+101
+00:12:01,416 --> 00:12:07,791
+If the Fourier-plane target has one tall peak, everything else gets scaled down, and most of the light is wasted.
+
+102
+00:12:08,991 --> 00:12:13,723
+The D M D cannot show the grey-scale hologram, but here is a pleasant surprise.
+
+103
+00:12:13,943 --> 00:12:26,839
+A binary grating that is on for a fraction d of each period has a first-order coefficient of sine of pi d over pi, which reaches one over pi, about zero point three two, at fifty percent duty cycle.
+
+104
+00:12:27,059 --> 00:12:29,650
+The grey-scale grating reaches only one quarter.
+
+105
+00:12:29,870 --> 00:12:39,604
+So a binary grating can put four over pi, about one point two seven times more amplitude, or one point six two times more power, into the first order.
+
+106
+00:12:39,824 --> 00:12:46,838
+The plot shows the two curves: the binary one exceeds the grey-scale maximum over a wide range of duty cycles.
+
+107
+00:12:47,058 --> 00:12:53,985
+Because of this headroom, all iterative methods accept a target scale s, and aim for s times the ideal field.
+
+108
+00:12:54,205 --> 00:12:59,337
+A local amplitude is reachable as long as s times a stays below four over pi.
+
+109
+00:12:59,557 --> 00:13:07,671
+Since a is close to one only near the maximum, values slightly above that still work, with a small distortion that the optimizer spreads out.
+
+110
+00:13:07,891 --> 00:13:18,601
+The defaults are s equals one for I F T A in the server, the historical setting, one point three for the gradient solvers, and one point five is better for ten or more spots.
+
+111
+00:13:19,801 --> 00:13:24,447
+Two methods turn the grey-scale hologram into a binary one without any iteration.
+
+112
+00:13:24,667 --> 00:13:26,673
+Both take about fifteen milliseconds.
+
+113
+00:13:26,893 --> 00:13:30,274
+The method called simple thresholds the grey pattern at one half.
+
+114
+00:13:30,494 --> 00:13:40,794
+Regions with amplitude below one half never cross the threshold and stay dark, and elsewhere the duty cycle depends nonlinearly on the amplitude, so the profile is distorted.
+
+115
+00:13:41,014 --> 00:13:48,328
+Its crosstalk on the benchmark ranges from seven times ten to the minus three up to order one; it is for alignment only.
+
+116
+00:13:48,548 --> 00:13:51,751
+The method called random follows Zupancic and colleagues.
+
+117
+00:13:51,971 --> 00:14:01,986
+It builds a pulse-width grating with smoothed edges, giving each mirror a value between zero and one, and then switches each mirror on with that probability, independently.
+
+118
+00:14:02,206 --> 00:14:07,514
+The average pattern encodes the amplitude linearly and already uses the full binary headroom.
+
+119
+00:14:07,734 --> 00:14:22,365
+On one of nine it delivers zero point three four percent of the incident power to the spot, compared with zero point two one percent for I F T A at s equals one; the ratio, one point six one, is exactly four over pi squared.
+
+120
+00:14:22,585 --> 00:14:26,861
+The price of the randomness is a noise floor, which we quantify in the next part.
+
+121
+00:14:28,061 --> 00:14:33,474
+One practical ingredient is still missing: where the phase map and the amplitude map come from.
+
+122
+00:14:33,694 --> 00:14:35,255
+They are measured, not modelled.
+
+123
+00:14:35,475 --> 00:14:43,367
+The method shows two small grating patches on the D M D: a fixed reference patch, and a second patch that is scanned across the aperture.
+
+124
+00:14:43,587 --> 00:14:51,582
+Their first-order beams interfere in the image plane, and the phase of the fringes gives the optical phase difference between the two patch positions.
+
+125
+00:14:51,802 --> 00:14:54,312
+Scanning builds up the phase map of the whole path.
+
+126
+00:14:54,532 --> 00:14:58,737
+The amplitude map comes from the power diffracted by a single scanned patch.
+
+127
+00:14:58,957 --> 00:15:05,204
+Shih and colleagues reported a residual wavefront error of five hundredths of a wavelength after correction.
+
+128
+00:15:05,424 --> 00:15:08,955
+The layout of Mahato and Islam uses the same chip twice.
+
+129
+00:15:09,175 --> 00:15:12,843
+The large part lies in the Fourier plane and shows the hologram.
+
+130
+00:15:13,063 --> 00:15:25,031
+The first-order beam is then imaged back onto a small region of the chip that lies in an image plane, where a disc of on mirrors acts as a programmable aperture and removes the far wings of the pattern.
+
+131
+00:15:25,251 --> 00:15:30,515
+For the hologram computation, the consequence is simply that those mirrors are not available.
+
+132
+00:15:30,735 --> 00:15:36,791
+The benchmarks optimize the remaining sixteen hundred by nineteen sixty, a bit over three million mirrors.
+
+133
+00:15:37,991 --> 00:15:40,693
+A caution that matters when you use the lab software.
+
+134
+00:15:40,913 --> 00:15:50,082
+The benchmark scripts use the measured amplitude map, zero illumination on the columns reserved for the second pass, and the sign convention of the data files.
+
+135
+00:15:50,302 --> 00:16:05,876
+The D M D server, at the time of writing, builds the incident field with unit amplitude and its own sign convention for the phase maps, and since mid December it always computes the double-pass frame on a sixteen hundred by nineteen sixty Fourier-plane model.
+
+136
+00:16:06,096 --> 00:16:14,882
+The algorithms are the same, but the inputs are not, and the numbers in part five are those of the benchmark inputs unless a section says otherwise.
+
+137
+00:16:15,102 --> 00:16:23,031
+With unit amplitude, the server's patterns do not compensate the beam profile, which affects the spot shape and the crosstalk on the bench.
+
+138
+00:16:23,251 --> 00:16:27,479
+Using the measured amplitude in the server is listed as an open item.
+
+139
+00:16:28,679 --> 00:16:29,408
+Part two.
+
+140
+00:16:29,628 --> 00:16:31,640
+Why is binarization the hard part?
+
+141
+00:16:31,860 --> 00:16:36,727
+Any binary pattern can be written as the ideal grey-scale hologram plus an error.
+
+142
+00:16:36,947 --> 00:16:48,240
+That error is not small: a mirror whose ideal value is zero point three must become either zero or one, an error of minus zero point three or plus zero point seven.
+
+143
+00:16:48,460 --> 00:16:54,585
+Because the optics are linear, the image-plane field is the ideal field plus the transform of the error.
+
+144
+00:16:54,805 --> 00:17:04,517
+By Parseval's theorem, the total power of that error field over the whole image plane is fixed once the pattern is chosen, and it is comparable to the power in the first order.
+
+145
+00:17:04,737 --> 00:17:05,914
+It cannot be removed.
+
+146
+00:17:06,134 --> 00:17:07,375
+It can only be moved.
+
+147
+00:17:07,595 --> 00:17:10,783
+The way out is that very little of the image plane matters.
+
+148
+00:17:11,003 --> 00:17:17,960
+The spots occupy a few hundred micrometres of a plane twelve millimetres wide, and a spatial filter blocks everything else.
+
+149
+00:17:18,180 --> 00:17:29,921
+A helpful picture is noise shaping in audio: a converter with only two voltage levels still plays music cleanly, because it pushes its switching error to high frequencies that a filter removes.
+
+150
+00:17:30,141 --> 00:17:32,529
+A binary hologram does the same in space.
+
+151
+00:17:32,749 --> 00:17:44,992
+The analogy stops at one point: an audio converter decides one sample at a time, but in a hologram every mirror contributes to every image point, so the pattern has to be found by a global optimization.
+
+152
+00:17:46,192 --> 00:17:55,651
+I F T A and the baseline gradient method prescribe the field inside a rectangular signal window around the first order, two millimetres by half a millimetre.
+
+153
+00:17:55,871 --> 00:18:06,213
+On the native grid that is sixty five rows by four hundred twenty columns, twenty seven thousand three hundred complex samples, or fifty four thousand six hundred real conditions.
+
+154
+00:18:06,433 --> 00:18:11,854
+The unknowns are three point one million binary mirror states, about fifty seven per condition.
+
+155
+00:18:12,074 --> 00:18:14,517
+That surplus is what makes low error possible.
+
+156
+00:18:14,737 --> 00:18:21,605
+It also means the solution is far from unique: very many binary patterns give nearly the same field in the window.
+
+157
+00:18:21,825 --> 00:18:27,272
+The algorithms differ in which of these patterns they find, how fast, and by what measure of error.
+
+158
+00:18:27,492 --> 00:18:37,334
+The picture on the right shows the idea: the window around the first order is kept clean, and the binarization noise is pushed out into the rest of the plane, which is blocked.
+
+159
+00:18:37,554 --> 00:18:49,192
+The nine-ion chain fits inside this window; the twenty-ion chain does not, which is one reason the ion-aware solvers later abandon the rectangle and use a square zoom grid around the chain.
+
+160
+00:18:50,392 --> 00:18:52,488
+Now the noise floor of the random method.
+
+161
+00:18:52,708 --> 00:18:57,253
+It makes no attempt to move the error; it relies on the error being spread evenly.
+
+162
+00:18:57,473 --> 00:18:58,925
+Its mean pattern is right.
+
+163
+00:18:59,145 --> 00:19:09,008
+But each mirror fluctuates independently about its mean, and those fluctuations transform into a field of random phase spread uniformly over the whole image plane.
+
+164
+00:19:09,228 --> 00:19:16,301
+Relative to the peak of a spot, its expected intensity is roughly one over the number of mirrors that contribute to the spot.
+
+165
+00:19:16,521 --> 00:19:25,093
+The reason is that the noise adds up incoherently, growing in proportion to the number of mirrors, while the spot adds up coherently, growing with the square.
+
+166
+00:19:25,313 --> 00:19:35,186
+For one spot of the benchmark, about one hundred seventy thousand mirrors lie within the spot radius on the D M D, which puts the floor near ten to the minus five.
+
+167
+00:19:35,406 --> 00:19:50,178
+The measured values are one times ten to the minus five for one addressed ion, rising to two times ten to the minus four for five, because with several equal-phase spots the useful signal is reduced by the normalization we saw earlier.
+
+168
+00:19:50,398 --> 00:19:54,936
+This floor is set by the optics; drawing different random numbers does not lower it.
+
+169
+00:19:55,156 --> 00:20:01,123
+Getting below it needs patterns whose errors are correlated so that they cancel inside the region of interest.
+
+170
+00:20:01,343 --> 00:20:03,664
+That is what the iterative methods construct.
+
+171
+00:20:04,864 --> 00:20:08,768
+Before comparing algorithms we must be precise about what is measured.
+
+172
+00:20:08,988 --> 00:20:19,416
+Every result in the document is obtained the same way: the final binary pattern is propagated through the model in double precision, independently of the solver that produced it.
+
+173
+00:20:19,636 --> 00:20:24,683
+Numbers from the smooth, intermediate patterns during optimization are never reported.
+
+174
+00:20:24,903 --> 00:20:31,324
+On the fine grid, for each ion site, we average the intensity over a disc with a radius of one waist.
+
+175
+00:20:31,544 --> 00:20:38,077
+C max is the brightest non-addressed ion divided by the weakest addressed ion, so it is conservative.
+
+176
+00:20:38,297 --> 00:20:40,798
+Note that it is a ratio of disc averages.
+
+177
+00:20:41,018 --> 00:20:53,655
+The disc reaches out to where the Gaussian has fallen to e to the minus two, so the addressed average is lower than the peak; measured against the peak instead, the same patterns would give values about two point three times lower.
+
+178
+00:20:53,875 --> 00:20:56,571
+U is the non-uniformity of the addressed spots.
+
+179
+00:20:56,791 --> 00:21:06,084
+A stricter view of the dark sites is the one-dimensional centre value: the intensity along the chain axis at the sample nearest each dark ion's centre.
+
+180
+00:21:06,304 --> 00:21:17,029
+And to check that a low C max is not an artefact of the sample points, the best solvers are also evaluated on the grid shifted by half a sample, which the optimizer never sees.
+
+181
+00:21:18,229 --> 00:21:19,432
+How much light arrives?
+
+182
+00:21:19,652 --> 00:21:28,189
+Eta spots is the power in the pixels of the window where the ideal intensity exceeds one percent of its peak, divided by the incident power.
+
+183
+00:21:28,409 --> 00:21:36,052
+It answers the practical question, and it is of order a tenth to half a percent in all cases, for the geometric reasons we saw.
+
+184
+00:21:36,272 --> 00:21:38,360
+Two cautions here are worth remembering.
+
+185
+00:21:38,580 --> 00:21:44,102
+First, earlier reports used an efficiency relative to the power reflected by the on mirrors.
+
+186
+00:21:44,322 --> 00:21:51,363
+A pattern can raise that number just by switching off mirrors that only feed the blocked region, without delivering any more light.
+
+187
+00:21:51,583 --> 00:22:02,036
+On one of nine, I F T A and the gradient method differ in that number, zero point one one nine against zero point one three nine, but deliver the same power to the spot.
+
+188
+00:22:02,256 --> 00:22:05,870
+So this document compares delivered power with eta spots only.
+
+189
+00:22:06,090 --> 00:22:09,313
+Second, a high fidelity does not imply low crosstalk.
+
+190
+00:22:09,533 --> 00:22:15,338
+A fidelity of zero point nine nine nine leaves one thousandth of the window power in the error field.
+
+191
+00:22:15,558 --> 00:22:25,996
+Whether that is spread thinly over twenty seven thousand pixels, or concentrated on one ion, makes four orders of magnitude of difference in C max and none in fidelity.
+
+192
+00:22:26,216 --> 00:22:36,535
+In fact the best ion-aware solvers reach the lowest crosstalk with a fidelity of only about zero point nine eight: they deliberately allow errors where there is no ion.
+
+193
+00:22:37,735 --> 00:22:41,056
+One more ground rule, and it runs through the whole of part five.
+
+194
+00:22:41,276 --> 00:22:45,722
+The solvers are deterministic: the same inputs always give the same pattern.
+
+195
+00:22:45,942 --> 00:22:47,785
+Yet the outcome is very sensitive.
+
+196
+00:22:48,005 --> 00:23:03,672
+A perturbation of one part in a thousand in the initial values, or a change of floating-point precision, leads the optimizer to a different local optimum, and at the ten to the minus seven level C max varies by a factor of two to three between such runs.
+
+197
+00:23:03,892 --> 00:23:07,438
+So the document gives two kinds of numbers and always labels them.
+
+198
+00:23:07,658 --> 00:23:10,573
+A single run is the one default, unperturbed solve.
+
+199
+00:23:10,793 --> 00:23:16,870
+A median is taken over several solves whose starting values were perturbed by a tiny amount of noise.
+
+200
+00:23:17,090 --> 00:23:18,442
+The two must not be mixed.
+
+201
+00:23:18,662 --> 00:23:25,229
+Times are wall-clock solve times on an R T X fifty sixty T I graphics card, after a warm-up run.
+
+202
+00:23:25,449 --> 00:23:32,555
+The practical rule of thumb is simple: a difference of less than about a factor of two between two single solves tells you nothing.
+
+203
+00:23:33,755 --> 00:23:34,818
+Now the baseline.
+
+204
+00:23:35,038 --> 00:23:46,094
+Iterative Fourier transform algorithms descend from the Gerchberg Saxton method: alternate between two planes linked by a Fourier transform, and impose in each plane what is known there.
+
+205
+00:23:46,314 --> 00:23:56,189
+Wyrowski formulated the version for quantized holograms with a constrained window and a free surrounding region, and Shih and colleagues adapted it to ion addressing.
+
+206
+00:23:56,409 --> 00:24:01,827
+In the D M D plane the pattern must be real, between zero and one, and finally binary.
+
+207
+00:24:02,047 --> 00:24:07,051
+In the image plane the field must equal the target inside the window, and it is free outside.
+
+208
+00:24:07,271 --> 00:24:11,108
+That freedom is essential: it is where the binarization error goes.
+
+209
+00:24:11,328 --> 00:24:34,037
+One iteration does five things: go back to a real pattern by dividing out the illumination and taking the real part; clamp values that are already close to zero or one, with a threshold that rises linearly so that in the last iteration every mirror is binary; propagate to the image plane with a full transform; replace the field inside the window by the target; and propagate back.
+
+210
+00:24:34,257 --> 00:24:41,776
+The picture is alternating projections between two sets, the patterns the device can show and the patterns that give the right field.
+
+211
+00:24:41,996 --> 00:24:44,490
+If both sets were convex this would converge.
+
+212
+00:24:44,710 --> 00:24:51,229
+The binary set is not convex, so the clamping is introduced gradually, and the result depends on the schedule.
+
+213
+00:24:52,429 --> 00:25:04,135
+Each I F T A iteration needs two full-size Fourier transforms and takes about zero point eight four milliseconds, so the standard two thousand iterations take about one point seven seconds.
+
+214
+00:25:04,355 --> 00:25:15,477
+On the Bloodstone benchmark, its crosstalk ranges from two point five times ten to the minus six for one addressed ion to two point four times ten to the minus five for five.
+
+215
+00:25:15,697 --> 00:25:19,289
+Three properties limit it, and they motivate the rest of the document.
+
+216
+00:25:19,509 --> 00:25:21,701
+First, there is no objective function.
+
+217
+00:25:21,921 --> 00:25:33,177
+The iteration imposes constraints in turn; there is no way to tell it that an error at an ion is worse than an error between ions, or that the largest error matters more than the average.
+
+218
+00:25:33,397 --> 00:25:42,418
+Second, the window is treated uniformly: all twenty seven thousand pixels are constrained equally, although the ions occupy only a few hundred of them.
+
+219
+00:25:42,638 --> 00:25:49,265
+Third, each iteration costs two full transforms, although only about one percent of the image plane is of interest.
+
+220
+00:25:49,485 --> 00:25:51,917
+Part three removes the first and third limits.
+
+221
+00:25:52,137 --> 00:25:53,772
+Part four removes the second.
+
+222
+00:25:54,972 --> 00:25:56,625
+Part three: the gradient method.
+
+223
+00:25:56,845 --> 00:26:00,906
+The task is to minimize a loss over three million binary variables.
+
+224
+00:26:01,126 --> 00:26:13,650
+Exhaustive search is out of the question, and direct binary search, which tests one mirror at a time, needs far too many evaluations to serve as the main optimizer; it returns later as a final polish.
+
+225
+00:26:13,870 --> 00:26:16,601
+Gradient descent needs continuous variables.
+
+226
+00:26:16,821 --> 00:26:24,790
+The route taken here is deterministic annealing: optimize a smooth family of problems that gradually approaches the binary one.
+
+227
+00:26:25,010 --> 00:26:32,286
+Each mirror gets a real latent variable theta, and the pattern is the sigmoid of theta divided by a temperature T.
+
+228
+00:26:32,506 --> 00:26:39,349
+At high temperature the sigmoid is gentle and the pattern takes grey values; as T goes to zero it becomes a step.
+
+229
+00:26:39,569 --> 00:26:43,306
+The final pattern is simply: mirror on where theta is positive.
+
+230
+00:26:43,526 --> 00:26:48,777
+The derivative of the pattern with respect to theta is h times one minus h, over T.
+
+231
+00:26:48,997 --> 00:26:54,772
+It vanishes for mirrors that are already near zero or one, and is largest for undecided mirrors.
+
+232
+00:26:54,992 --> 00:26:59,390
+The plot shows the sigmoid at three temperatures and, dotted, this gradient weight.
+
+233
+00:26:59,610 --> 00:27:05,314
+As the temperature falls, the set of mirrors that still receive updates shrinks to those near the threshold.
+
+234
+00:27:05,534 --> 00:27:09,305
+Remember this; it becomes the key to the fastest solver at the very end.
+
+235
+00:27:10,505 --> 00:27:14,793
+The temperature falls geometrically over the run, from one to three thousandths.
+
+236
+00:27:15,013 --> 00:27:23,451
+The latent variables start from the grey-scale hologram, so at the first step the pattern is exactly that hologram; the start is deterministic.
+
+237
+00:27:23,671 --> 00:27:25,427
+Two measurements fix the end points.
+
+238
+00:27:25,647 --> 00:27:36,290
+The final temperature must be low enough that the relaxed pattern is nearly binary, otherwise the last step, thresholding, changes the pattern and undoes part of the optimization.
+
+239
+00:27:36,510 --> 00:27:44,837
+With a final temperature of zero point zero two, the loss of a ten-spot run was about five times higher after thresholding than before.
+
+240
+00:27:45,057 --> 00:27:50,572
+Lowering it closed most of that gap, and the default of three thousandths lies in the flat region.
+
+241
+00:27:50,792 --> 00:28:00,317
+The initial temperature must be high enough for the smooth phase to do its work: starting at zero point three, or zero point one, was clearly worse than starting at one.
+
+242
+00:28:00,537 --> 00:28:02,301
+The picture behind this is annealing.
+
+243
+00:28:02,521 --> 00:28:06,408
+At high temperature every mirror is a dimmer and the problem is easy.
+
+244
+00:28:06,628 --> 00:28:15,774
+Slow cooling turns the dimmers into switches, and each mirror commits while its neighbours are still partly grey and can compensate for the error it introduces.
+
+245
+00:28:15,994 --> 00:28:18,559
+A sudden quench would be the same as thresholding.
+
+246
+00:28:18,779 --> 00:28:27,700
+But the picture is only a guide: the problem is not convex at any temperature, and the result is a good local optimum, not a certified global one.
+
+247
+00:28:28,900 --> 00:28:34,166
+The relaxation needs a loss to minimize, and its choice decides what a good hologram means.
+
+248
+00:28:34,386 --> 00:28:36,014
+The window loss has two terms.
+
+249
+00:28:36,234 --> 00:28:41,920
+The fit term is the squared distance between the field and the scaled target, relative to the target power.
+
+250
+00:28:42,140 --> 00:28:51,650
+It demands the right amplitude and phase at every pixel, including the overall scale s, so a field with the right shape but too little amplitude is penalized.
+
+251
+00:28:51,870 --> 00:28:55,163
+That is what makes the optimizer use the binary headroom.
+
+252
+00:28:55,383 --> 00:28:56,954
+But the fit term is an average.
+
+253
+00:28:57,174 --> 00:29:09,410
+On its own it gives high fidelity without controlling the largest error: for one spot, fidelity zero point nine nine nine four, but a worst-pixel error of two point six times ten to the minus four.
+
+254
+00:29:09,630 --> 00:29:12,050
+The tail term addresses the largest error.
+
+255
+00:29:12,270 --> 00:29:19,585
+It takes the error intensity at each pixel, after fitting the best complex factor c, and forms a power mean of order q.
+
+256
+00:29:19,805 --> 00:29:26,470
+A power mean interpolates between the average, at q equals one, and the maximum, as q goes to infinity.
+
+257
+00:29:26,690 --> 00:29:36,556
+With q equals four it follows the maximum to within about an order of magnitude while staying smooth, and its gradient concentrates on the pixels with the largest error.
+
+258
+00:29:36,776 --> 00:29:44,484
+The factor K puts both terms on the same footing, and the whole loss is unchanged if laser power and target are scaled together.
+
+259
+00:29:45,684 --> 00:29:50,294
+Three details of the tail term were settled by experiment, and each carries a lesson.
+
+260
+00:29:50,514 --> 00:29:54,635
+First, the residual must be taken after fitting the complex factor c.
+
+261
+00:29:54,855 --> 00:30:08,006
+Applied to the plain difference from the fixed target, a fourth-order norm made the result worse, because the largest differences sit at the spot peaks, where a slight shortfall in overall amplitude gives a large absolute error.
+
+262
+00:30:08,226 --> 00:30:14,121
+The high-order norm then spends its effort on an amplitude mismatch that has nothing to do with crosstalk.
+
+263
+00:30:14,341 --> 00:30:23,831
+With the factor fitted, the amplitude mismatch drops out, the largest residuals are true shape errors, and the worst-pixel error falls by about a factor of ten.
+
+264
+00:30:24,051 --> 00:30:37,737
+The table shows it: for one spot, adding the tail term with weight zero point one takes the worst error from two point six times ten to the minus four down to under ten to the minus five, at a tiny cost in fidelity.
+
+265
+00:30:37,957 --> 00:30:42,542
+Second, moderate order and weight are best; order eight or large weights were worse.
+
+266
+00:30:42,762 --> 00:30:55,678
+Third, a numerical point: in single precision, raising values around ten to the minus six to the eighth power underflows, so the code divides by the current maximum first, which is mathematically equivalent.
+
+267
+00:30:56,878 --> 00:31:04,255
+To minimize a function of three million variables in half a second, its gradient must cost about as much as evaluating the loss.
+
+268
+00:31:04,475 --> 00:31:13,240
+The loss depends on the latent variables through a chain: sigmoid, multiply by the illumination, transform to the image plane, then the loss.
+
+269
+00:31:13,460 --> 00:31:18,056
+Only the last link is complicated, and it acts on the small image-plane array.
+
+270
+00:31:18,276 --> 00:31:32,667
+Using the Wirtinger derivative, we write the change of the loss in terms of an error field E on the window, which is available in closed form; for the fit term it is simply twice the difference between field and target, divided by the target power.
+
+271
+00:31:32,887 --> 00:31:45,020
+Because the optics are linear, the gradient with respect to each mirror is the real part of the conjugate illumination times the adjoint transform of E, times the sigmoid factor we saw before.
+
+272
+00:31:45,240 --> 00:31:46,629
+This has a direct reading.
+
+273
+00:31:46,849 --> 00:31:51,110
+E is the error in the image plane, weighted by how much each pixel matters.
+
+274
+00:31:51,330 --> 00:31:58,799
+The adjoint carries that error back to the D M D, where its value at a mirror says how the light from that mirror is correlated with the error.
+
+275
+00:31:59,019 --> 00:32:08,325
+Projecting onto the illumination gives the change of loss if that mirror were opened slightly, and the sigmoid factor restricts the update to undecided mirrors.
+
+276
+00:32:08,545 --> 00:32:16,439
+The cost is one forward transform, a cheap closed-form step, and one adjoint transform, with no automatic differentiation.
+
+277
+00:32:16,659 --> 00:32:21,390
+The formula is checked against automatic differentiation in the library's tests.
+
+278
+00:32:22,590 --> 00:32:38,289
+The latent variables are updated with Adam, written out inside the same G P U kernel that evaluates the gradient, with the usual momentum constants and a learning rate that falls geometrically from zero point one five to zero point zero five.
+
+279
+00:32:38,509 --> 00:32:47,019
+Adam divides by the running magnitude of the gradient, so the step in theta is of the order of the learning rate regardless of the gradient's scale.
+
+280
+00:32:47,239 --> 00:32:53,941
+That is what makes the one over T factor harmless, even though it grows to three hundred thirty three at the end of the schedule.
+
+281
+00:32:54,161 --> 00:32:55,554
+The alternatives were measured.
+
+282
+00:32:55,774 --> 00:32:58,462
+Without momentum, fidelity dropped noticeably.
+
+283
+00:32:58,682 --> 00:33:02,467
+Lion, which keeps only the sign of the momentum, was also worse.
+
+284
+00:33:02,687 --> 00:33:13,652
+A plausible reading is that momentum averages the gradient over the many iterations during which a mirror hovers near its threshold, but that interpretation was not tested separately.
+
+285
+00:33:13,872 --> 00:33:30,498
+And a caution that echoes the earlier rule: changing the learning rate from zero point one five zero to zero point one four nine moved a short run's fidelity noticeably, and the worst-pixel error differs by up to a factor of two between implementations from rounding alone.
+
+286
+00:33:30,718 --> 00:33:34,515
+Differences of that size between single runs are not significant.
+
+287
+00:33:35,715 --> 00:33:45,642
+Three implementation measures bring the time per iteration from three point seven milliseconds for a straightforward implementation down to just under one millisecond.
+
+288
+00:33:45,862 --> 00:33:48,268
+They change the speed, not the mathematics.
+
+289
+00:33:48,488 --> 00:33:50,251
+First, compute only the window.
+
+290
+00:33:50,471 --> 00:33:56,389
+The window covers about one percent of the image plane, so a full two-dimensional transform is wasteful.
+
+291
+00:33:56,609 --> 00:34:09,849
+The transform factorizes into a part along y and a part along x: multiply by just the sixty five needed rows of the transform matrix along y, then do a one-dimensional transform along x.
+
+292
+00:34:10,069 --> 00:34:15,734
+That is exact, just a reordering of the same sums, and it wins up to about one hundred forty rows.
+
+293
+00:34:15,954 --> 00:34:19,766
+The zoom grids of the ion-aware solvers use two matrix products.
+
+294
+00:34:19,986 --> 00:34:33,479
+Second, one pass over the mirrors per iteration: forming the gradient, the Adam update, and the new field are done in a single compiled kernel that touches each mirror once, which runs at the memory bandwidth of the G P U.
+
+295
+00:34:33,699 --> 00:34:35,410
+Third, avoid launch overhead.
+
+296
+00:34:35,630 --> 00:34:48,680
+Computing the error field takes about twenty tiny G P U operations; issuing them one by one from Python cost more than the rest of the step, so they are recorded once as a CUDA graph and replayed with a single call.
+
+297
+00:34:48,900 --> 00:34:50,496
+The table shows the progression.
+
+298
+00:34:50,716 --> 00:34:57,926
+One gradient iteration now costs slightly more than one I F T A iteration, but, as we will see, far fewer are needed.
+
+299
+00:34:59,126 --> 00:35:00,850
+How does it compare with I F T A?
+
+300
+00:35:01,070 --> 00:35:10,451
+On the generic test, the left table gives the smallest number of gradient iterations that matches two thousand I F T A iterations in every window quantity.
+
+301
+00:35:10,671 --> 00:35:20,098
+Against I F T A at the historical scale of one, five hundred iterations suffice for one spot, and only one hundred fifty for five or ten spots.
+
+302
+00:35:20,318 --> 00:35:30,092
+Against I F T A at the same scale of one point three, which is the fair comparison, it takes a thousand iterations for one spot and three hundred for five or ten.
+
+303
+00:35:30,312 --> 00:35:35,242
+Part of the earlier advantage came from the target scale, which I F T A can use as well.
+
+304
+00:35:35,462 --> 00:35:37,404
+Now the important part, on the right.
+
+305
+00:35:37,624 --> 00:35:48,254
+On the Bloodstone benchmark, where the figure of merit is crosstalk at the ion sites, the gradient method with its window loss is not uniformly better than I F T A at the same scale.
+
+306
+00:35:48,474 --> 00:35:53,030
+It is three times faster, better in two cases, and slightly worse in the other two.
+
+307
+00:35:53,250 --> 00:35:59,681
+That is expected: the loss asks for small error everywhere in the window and has no idea where the ions are.
+
+308
+00:35:59,901 --> 00:36:09,782
+Both baseline methods spend their effort on twenty seven thousand window pixels, while the quantity that matters, C max, depends on a few hundred pixels at the ion sites.
+
+309
+00:36:10,002 --> 00:36:12,066
+Part four rewrites the loss accordingly.
+
+310
+00:36:13,266 --> 00:36:15,196
+Part four: ion-aware solvers.
+
+311
+00:36:15,416 --> 00:36:30,080
+They keep all the machinery of part three, the annealed sigmoid, the analytic gradient, Adam with the same schedules and the same deterministic start, and change three things: the loss, the phases of the target, and what happens after binarization.
+
+312
+00:36:30,300 --> 00:36:33,393
+They need the positions of all ions, addressed or not.
+
+313
+00:36:33,613 --> 00:36:39,713
+The loss is evaluated on the coarse zoom grid around the chain, and its points are divided into three classes.
+
+314
+00:36:39,933 --> 00:36:44,743
+Signal discs, with a radius of one point six waists, around the addressed ions.
+
+315
+00:36:44,963 --> 00:36:49,556
+Dark discs, radius one point five waists, around the non-addressed ions.
+
+316
+00:36:49,776 --> 00:36:50,891
+Both have weight one.
+
+317
+00:36:51,111 --> 00:36:53,721
+Everything else is background, with weight one half.
+
+318
+00:36:53,941 --> 00:37:01,468
+With our waist and spacing the discs do not overlap; each contains about a hundred and ten to a hundred and twenty five grid points.
+
+319
+00:37:01,688 --> 00:37:07,392
+The figure shows the case three of nine: ions three, four and six in green, the others dark.
+
+320
+00:37:08,592 --> 00:37:12,270
+The structure of the loss is the same as before, with four differences.
+
+321
+00:37:12,490 --> 00:37:18,630
+First, the tail term now runs over the dark discs only, about four hundred fifty to nine hundred points.
+
+322
+00:37:18,850 --> 00:37:25,496
+In the window loss its gradient went to the largest errors wherever they were, typically in the wings of the bright spots.
+
+323
+00:37:25,716 --> 00:37:34,023
+Now the term that approximates the maximum approximates the maximum at the non-addressed ions, which is exactly the numerator of C max.
+
+324
+00:37:34,243 --> 00:37:37,653
+Second, the target inside the dark discs is set to zero.
+
+325
+00:37:37,873 --> 00:37:50,068
+The ideal field is not exactly zero there, because Gaussian tails of neighbouring spots and the finite aperture leave tiny residues, and zeroing the target removes any incentive to reproduce them.
+
+326
+00:37:50,288 --> 00:38:00,066
+Third, the background keeps half weight, not zero, because the evaluation discs are smaller than the loss discs and light just outside them is still close to the ions.
+
+327
+00:38:00,286 --> 00:38:10,944
+Fourth, a uniformity term penalizes the spread of power between addressed spots; with it, the non-uniformity of the nine-ion patterns is ten to the minus three or below.
+
+328
+00:38:11,164 --> 00:38:21,658
+What the loss does not contain is just as important: there is no separate efficiency term, since the delivered power is set by the target scale and by a power floor in the refinement.
+
+329
+00:38:22,858 --> 00:38:23,794
+What does this buy?
+
+330
+00:38:24,014 --> 00:38:27,654
+The table isolates the effect with short, five-hundred-step runs.
+
+331
+00:38:27,874 --> 00:38:37,917
+Against the window loss, the crosstalk falls by a factor of one point three to one point seven when two or more ions are addressed, and rises for a single addressed ion.
+
+332
+00:38:38,137 --> 00:38:51,848
+The window quantities move the other way: the fidelity over the window drops from zero point nine nine nine to about zero point nine eight, and the worst window error rises from ten to the minus five to ten to the minus three.
+
+333
+00:38:52,068 --> 00:38:53,530
+That is the intended trade.
+
+334
+00:38:53,750 --> 00:38:58,535
+The error is moved from the ion sites to places in the window where there is no ion.
+
+335
+00:38:58,755 --> 00:39:06,801
+So if you need a clean field over the whole window, for example because you do not yet know where the ions are, the window loss is the right choice.
+
+336
+00:39:07,021 --> 00:39:09,352
+The gains at five hundred steps are modest.
+
+337
+00:39:09,572 --> 00:39:21,205
+The large improvements in part five come from the combination of this loss with a longer anneal, the zeroed dark target, a stronger tail weight, optimized phases and the fine-grid refinement.
+
+338
+00:39:21,425 --> 00:39:25,541
+The data do not separate the contribution of each at two thousand steps.
+
+339
+00:39:25,761 --> 00:39:34,310
+One alternative in the table, a log-sum-exp form of the tail, was best for one ion and worse in the other three cases, so it is not used.
+
+340
+00:39:35,510 --> 00:39:45,661
+With equal phases, adding spots costs power: delivered power falls from zero point three six percent for one spot to zero point zero nine percent for five.
+
+341
+00:39:45,881 --> 00:39:48,512
+The loss function is not the cause; the target is.
+
+342
+00:39:48,732 --> 00:39:55,926
+Recall that the hologram amplitude is the target over the illumination, divided by its maximum over the aperture.
+
+343
+00:39:56,146 --> 00:40:09,007
+For M spots with equal phases, the M terms add in phase at the centre of the aperture, where the sum reaches M, while over most of the aperture they add with effectively random phases to about the square root of M.
+
+344
+00:40:09,227 --> 00:40:14,770
+The normalization pins that single peak to one and scales the whole pattern down by one over M.
+
+345
+00:40:14,990 --> 00:40:23,621
+Each spot then gets one over M squared of the single-spot power, and the total falls as one over M; the measured values follow this trend.
+
+346
+00:40:23,841 --> 00:40:34,790
+If instead the phases are chosen so that the sum never gets much larger than its typical value, the pattern is scaled down only by one over root M, and the total power stays constant.
+
+347
+00:40:35,010 --> 00:40:38,424
+The ratio of peak to typical value is called the crest factor.
+
+348
+00:40:38,644 --> 00:40:48,594
+Picture several singers: they are loudest at the instants when all their pressure maxima coincide, and an amplifier that must not clip has to be set for those instants.
+
+349
+00:40:48,814 --> 00:40:51,981
+Stagger the singers and the same amplifier can be turned up.
+
+350
+00:40:52,201 --> 00:40:56,412
+Here the amplifier is the mirror array, whose transmission cannot exceed one.
+
+351
+00:40:56,632 --> 00:41:01,975
+In the image plane the spots are separate, so their intensities do not depend on these phases at all.
+
+352
+00:41:03,175 --> 00:41:09,190
+Because the illumination is not uniform and the spots can be anywhere, the phases are found numerically.
+
+353
+00:41:09,410 --> 00:41:15,065
+The quantity to be made small is the maximum of the target over the illumination across the aperture.
+
+354
+00:41:15,285 --> 00:41:30,178
+The code samples the aperture on a ninety six by ninety six grid, minimizes a smooth stand-in for the maximum, a power mean of order twelve, with Adam for one hundred twenty steps, from twenty four random starts in parallel, and keeps the best.
+
+355
+00:41:30,398 --> 00:41:35,820
+This takes about a tenth of a second, or about thirty milliseconds when replayed as a CUDA graph.
+
+356
+00:41:36,040 --> 00:41:45,738
+It is used when three or more ions are addressed; for two spots there is only one relative phase, which merely shifts the fringe pattern, and the measured gain is none.
+
+357
+00:41:45,958 --> 00:41:58,813
+The effect: for three of nine the delivered power rises by a quarter; for five of nine it triples, from zero point zero eight six to zero point two five five percent, and the crosstalk improves as well.
+
+358
+00:41:59,033 --> 00:42:06,500
+On the twenty-ion chain the gain at equal scale is three, six, and ten times for five, ten and sixteen addressed ions.
+
+359
+00:42:06,720 --> 00:42:07,530
+One caution.
+
+360
+00:42:07,750 --> 00:42:15,268
+The phases are free only when the experiment depends on the intensity at each ion, as for cooling, pumping and detection.
+
+361
+00:42:15,488 --> 00:42:26,244
+When beams drive coherent operations whose outcome depends on the relative optical phase between ions, they are not free, and the solvers have a switch to keep the phases equal.
+
+362
+00:42:27,444 --> 00:42:29,075
+Annealing ends with a threshold.
+
+363
+00:42:29,295 --> 00:42:40,913
+The resulting pattern is binary, but nothing guarantees it is optimal as a binary pattern: the last iterations were taken on a relaxed problem, on a coarse grid, in single or half precision.
+
+364
+00:42:41,133 --> 00:42:44,390
+So a final stage works on the binary pattern directly.
+
+365
+00:42:44,610 --> 00:42:56,691
+Flipping one mirror changes the D M D field at one position, so by linearity the image field at every point changes by the product of one element of the row kernel and one of the column kernel.
+
+366
+00:42:56,911 --> 00:43:05,074
+The new field is obtained with one multiplication and one addition per point, without any transform, and it is exact for the binary pattern.
+
+367
+00:43:05,294 --> 00:43:14,195
+This is direct binary search, and its weakness, the cost of trying every mirror, is avoided by testing only a short list of promising candidates.
+
+368
+00:43:14,415 --> 00:43:19,158
+The refinement works on the fine grid, inside the ion discs, and minimizes J:
+
+369
+00:43:19,378 --> 00:43:25,481
+C max, plus zero point four times a core crosstalk, plus a small multiple of the non-uniformity.
+
+370
+00:43:25,701 --> 00:43:38,161
+The core term uses dark discs shrunk to a third of a waist; it stops the refinement from lowering the disc average by pushing light from the rim of a dark disc toward its centre, which is where the ion actually is.
+
+371
+00:43:38,381 --> 00:43:46,710
+A flip is accepted only if J decreases and the power in the addressed discs stays above ninety nine and a half percent of its starting value.
+
+372
+00:43:47,910 --> 00:43:53,821
+The candidates are the eight hundred mirrors with the most promising predicted change, taken from a gradient.
+
+373
+00:43:54,041 --> 00:43:55,134
+There are two variants.
+
+374
+00:43:55,354 --> 00:44:04,747
+First improvement, used in unified v two, processes candidates in batches of ten and flips the best of each batch if it helps, for up to eight rounds.
+
+375
+00:44:04,967 --> 00:44:21,310
+Best improvement, used in v two fast and v two deep, evaluates all eight hundred candidates exactly at each of sixty four steps and flips the single best one, where a mirror flipped earlier can be flipped back, for up to twelve rounds, all replayed from a CUDA graph.
+
+376
+00:44:21,530 --> 00:44:30,529
+In the default runs the refinement flips between two and one hundred thirty seven of the three million mirrors, in a few hundredths to about a sixth of a second.
+
+377
+00:44:30,749 --> 00:44:32,187
+Why do so few flips matter?
+
+378
+00:44:32,407 --> 00:44:33,208
+An estimate.
+
+379
+00:44:33,428 --> 00:44:43,493
+About fifty five thousand mirrors are on in the one of nine pattern, so a single mirror contributes a field of about two times ten to the minus five of the peak amplitude.
+
+380
+00:44:43,713 --> 00:44:53,721
+A residual intensity of ten to the minus seven at a dark site is an amplitude of three times ten to the minus four, the coherent contribution of some fifteen mirrors.
+
+381
+00:44:53,941 --> 00:44:57,630
+So a few well-chosen flips change such a residue substantially.
+
+382
+00:44:57,850 --> 00:45:07,572
+The same estimate shows why refinement only helps after a good anneal: at a residue of ten to the minus five it would take hundreds of coherent flips per site.
+
+383
+00:45:07,792 --> 00:45:18,290
+Measured, switching to best improvement lowered the three of nine median from one point two two times ten to the minus six to eight point five times ten to the minus seven.
+
+384
+00:45:19,490 --> 00:45:21,432
+Here are all the methods side by side.
+
+385
+00:45:21,652 --> 00:45:24,015
+Simple and random are the direct methods.
+
+386
+00:45:24,235 --> 00:45:27,229
+I F T A is the alternating-projection baseline.
+
+387
+00:45:27,449 --> 00:45:30,354
+Gradient is the annealed method with the window loss.
+
+388
+00:45:30,574 --> 00:45:43,007
+Callum is a reimplementation of the solver written by Callum Irving in the lab, kept as a reference; it uses a straight-through estimator and an overlap loss on discs at all sites, and takes over twelve seconds.
+
+389
+00:45:43,227 --> 00:45:45,076
+Then the three ion-aware solvers.
+
+390
+00:45:45,296 --> 00:45:55,697
+Unified v two anneals for two thousand steps in single precision, optimizes the phases, and uses first-improvement refinement; it also runs on a C P U.
+
+391
+00:45:55,917 --> 00:46:03,048
+V two fast is the same with a half-precision loop on the illuminated columns only and best-improvement refinement.
+
+392
+00:46:03,268 --> 00:46:13,045
+The packed half-precision field is read directly by the matrix products, which cuts the time per step from one point two four to about zero point six eight milliseconds.
+
+393
+00:46:13,265 --> 00:46:25,132
+The half-precision error of the forward field is about five times ten to the minus eleven of the peak, and in any case all reported values are computed from the final binary pattern in double precision.
+
+394
+00:46:25,352 --> 00:46:31,052
+V two deep is v two fast with three thousand five hundred steps and a slightly lower tail weight.
+
+395
+00:46:31,272 --> 00:46:40,620
+On the D M D server, I F T A, gradient, random, v two fast and v two deep are exposed, plus the faster variants we will meet at the end.
+
+396
+00:46:41,820 --> 00:46:43,878
+Part five: simulated performance.
+
+397
+00:46:44,098 --> 00:46:49,814
+This table gives the default, deterministic solve of every method on the nine-ion benchmark.
+
+398
+00:46:50,034 --> 00:46:51,476
+Read it from top to bottom.
+
+399
+00:46:51,696 --> 00:47:02,901
+The direct methods are not suitable for low crosstalk: simple fails outright for more than one spot, and random sits at its noise floor of ten to the minus five to ten to the minus four.
+
+400
+00:47:03,121 --> 00:47:08,108
+The two window methods are comparable in crosstalk, and gradient is three times faster.
+
+401
+00:47:08,328 --> 00:47:19,720
+Raising the target scale of I F T A from one to one point three raises the delivered power by exactly the expected factor, one point six nine, which is one point three squared.
+
+402
+00:47:19,940 --> 00:47:27,994
+Below the line, the ion-aware solvers lower the crosstalk by roughly an order of magnitude compared with I F T A at the same scale.
+
+403
+00:47:28,214 --> 00:47:33,833
+For v two deep the factors are thirty two, eighteen, twenty four and forty seven on the four cases.
+
+404
+00:47:34,053 --> 00:47:37,489
+With optimized phases, the power for five spots triples.
+
+405
+00:47:37,709 --> 00:47:43,100
+And one warning in the table itself: single runs do not rank the best solvers reliably.
+
+406
+00:47:43,320 --> 00:47:51,553
+Here v two fast looks worse than unified v two on five of nine, and v two deep looks slightly worse than v two fast on one of nine.
+
+407
+00:47:51,773 --> 00:47:54,802
+The medians on the next slides reverse both orderings.
+
+408
+00:47:56,002 --> 00:47:57,814
+This figure shows case three of nine.
+
+409
+00:47:58,034 --> 00:48:09,287
+On the left, the intensity around the ions on a logarithmic colour scale, for I F T A, the callum prototype, the gradient method, and unified v two, labelled Unified Best.
+
+410
+00:48:09,507 --> 00:48:19,325
+All four place three bright spots in the right places; the difference is entirely in the dark background, at the level of ten to the minus five to ten to the minus seven.
+
+411
+00:48:19,545 --> 00:48:28,192
+On the right is the intensity along the chain axis, with the ion positions marked by dashed lines and the discs around the dark ions shaded.
+
+412
+00:48:28,412 --> 00:48:32,608
+The green curve, the ion-aware solver, sits lowest across the dark sites.
+
+413
+00:48:32,828 --> 00:48:39,535
+Notice the purple callum curve: it shows dark notches exactly at the site centres, inside a brighter background.
+
+414
+00:48:39,755 --> 00:48:47,097
+That is the signature of its loss, an overlap restricted to discs at the sites, which cares little about where a small error sits.
+
+415
+00:48:48,297 --> 00:49:00,983
+Here are the three best solvers compared properly, by the median over six solves with slightly perturbed starts, with the interquartile range, the value on the half-sample-shifted grid, and the one-dimensional centre value.
+
+416
+00:49:01,203 --> 00:49:13,495
+The headline numbers: v two fast reaches medians between about four times ten to the minus eight for one addressed ion and one times ten to the minus six for five, in about one and a half seconds.
+
+417
+00:49:13,715 --> 00:49:22,271
+V two deep reaches two point four times ten to the minus eight to four point two times ten to the minus seven, in about two and a half seconds.
+
+418
+00:49:22,491 --> 00:49:30,199
+Compare that with I F T A at two point five times ten to the minus six to two point four times ten to the minus five.
+
+419
+00:49:30,419 --> 00:49:39,199
+Delivered power is identical across the three solvers to the third digit, because it is set by the target scale and the phases, not by the solver.
+
+420
+00:49:40,399 --> 00:49:41,299
+How to read it.
+
+421
+00:49:41,519 --> 00:49:47,381
+V two fast has a lower median than unified v two in all four cases, at about half the time.
+
+422
+00:49:47,601 --> 00:50:02,423
+V two deep is at least as good as unified v two in every quantity and case, in slightly less time, and its median is three to five times lower for three and five addressed ions, and twenty to sixty times below the I F T A single runs.
+
+423
+00:50:02,643 --> 00:50:10,465
+The values on the shifted grid agree within four percent, so the refinement is not simply fitting the sample points it optimizes on.
+
+424
+00:50:10,685 --> 00:50:17,973
+The spread between solves is large and sometimes bimodal: a solve lands in one of a few distinct local optima.
+
+425
+00:50:18,193 --> 00:50:28,813
+For unified v two on two of nine, ten further starts moved its median from four point eight times ten to the minus seven to one point four times ten to the minus six.
+
+426
+00:50:29,033 --> 00:50:31,032
+On the right, what determines quality.
+
+427
+00:50:31,252 --> 00:50:43,324
+Iterations are the main lever: going from two thousand to three thousand steps roughly halved the median, and the gain saturates beyond three thousand five hundred, which is why v two deep uses that number.
+
+428
+00:50:43,544 --> 00:50:47,252
+Shorter runs cost quality, and no alternative schedule did better.
+
+429
+00:50:47,472 --> 00:50:49,645
+Reduced precision does not set a floor.
+
+430
+00:50:49,865 --> 00:50:58,405
+And the result is fragile at the five times ten to the minus seven level: a change that alters only rounding moved one median by half.
+
+431
+00:50:59,605 --> 00:51:04,099
+The same case, three of nine, for I F T A and the three ion-aware solvers.
+
+432
+00:51:04,319 --> 00:51:12,189
+The v two fast and v two deep panels show solves whose crosstalk is close to their respective medians, rather than the default run.
+
+433
+00:51:12,409 --> 00:51:23,288
+Along the chain on the right, you can see the dark sites pushed from the ten to the minus five level of I F T A down towards ten to the minus seven, while the three addressed spots are unchanged.
+
+434
+00:51:23,508 --> 00:51:26,448
+The improvement is in the darkness, not in the brightness.
+
+435
+00:51:27,648 --> 00:51:28,592
+Twenty ions.
+
+436
+00:51:28,812 --> 00:51:38,668
+This scaling study used a five-hundred-step prototype, so its absolute crosstalk values are those of a short anneal and not comparable with the nine-ion medians.
+
+437
+00:51:38,888 --> 00:51:42,270
+The point is the dependence on target scale and on phases.
+
+438
+00:51:42,490 --> 00:51:50,849
+For a single addressed ion, the delivered power follows s squared closely up to one point five, and the crosstalk falls with s in that range.
+
+439
+00:51:51,069 --> 00:52:01,529
+With equal phases, the total power collapses as more ions are addressed: from zero point three seven percent for one to zero point zero three percent for sixteen.
+
+440
+00:52:01,749 --> 00:52:10,765
+With optimized phases it stays near a quarter of a percent for five, ten and sixteen ions, a gain of three, six and ten times at equal scale.
+
+441
+00:52:10,985 --> 00:52:16,480
+A gain of thirteen times quoted earlier compared different target scales, and has been corrected.
+
+442
+00:52:16,700 --> 00:52:26,539
+Two open points: the spot non-uniformity is about five percent on twenty ions, against a tenth of a percent on nine, and its cause has not been established.
+
+443
+00:52:26,759 --> 00:52:37,108
+A separate check of the production loop on twenty ions found and fixed an overflow of the half-precision range, which now raises an error instead of silently degrading the pattern.
+
+444
+00:52:38,308 --> 00:52:42,353
+How repeatable are the results, and how sensitive to a drifting wavefront?
+
+445
+00:52:42,573 --> 00:52:50,672
+Delivered power and uniformity reproduce to a fraction of a percent between perturbed starts, while the crosstalk varies by tens of percent.
+
+446
+00:52:50,892 --> 00:53:01,000
+So when the lowest crosstalk matters, you can run several perturbed solves and keep the best, but the choice must then be confirmed by a measurement, since the model is not the apparatus.
+
+447
+00:53:01,220 --> 00:53:14,112
+For drift, the simulation added a random mix of low-order aberrations, tip, tilt, defocus and the two astigmatisms, to the wavefront and evaluated the unchanged pattern, fifty draws per amplitude.
+
+448
+00:53:14,332 --> 00:53:26,138
+At a tenth of a wavelength R M S, twice the residual error reported by Shih and colleagues, the medians rise by only four to thirteen percent, and the ranking of the solvers is unchanged.
+
+449
+00:53:26,358 --> 00:53:29,875
+Low-order drift mostly moves and deforms all spots together.
+
+450
+00:53:30,095 --> 00:53:35,799
+The test does not cover fine-scale wavefront errors, amplitude changes or pointing changes.
+
+451
+00:53:36,019 --> 00:53:44,609
+A variant trained on several perturbed wavefronts at once gave a mixed result at six times the cost, so it is not part of the production solvers.
+
+452
+00:53:45,809 --> 00:53:54,427
+Next, a practical question studied in mid December, with Claude, Anthropic's A I model, writing the benchmark scripts and running the simulations.
+
+453
+00:53:54,647 --> 00:54:06,553
+Once a hologram exists, the positions it is needed for can change a little: the chain drifts relative to the beam, a site is corrected after calibration, or the spacing changes with trap frequency.
+
+454
+00:54:06,773 --> 00:54:09,289
+A full solve takes about one point six seconds.
+
+455
+00:54:09,509 --> 00:54:14,332
+Can the existing solution be moved to nearby positions with much less computation?
+
+456
+00:54:14,552 --> 00:54:31,026
+The test applied four kinds of change, a shift along the chain, a shift across, one addressed ion moving, and a stretch, with sizes from a hundredth of a waist up to two waists, five holograms each, and crosstalk evaluated on a fine grid that the solver never uses.
+
+457
+00:54:31,246 --> 00:54:41,467
+Five routes were compared: keep the old hologram, refine it only, apply a phase ramp, warm-start the annealing from the stored variables, or run a shortened cold solve.
+
+458
+00:54:41,687 --> 00:54:46,086
+The answer, in one sentence: a solved hologram cannot be nudged cheaply.
+
+459
+00:54:46,306 --> 00:54:52,549
+For moves below about two tenths of a waist, the old hologram is still good and nothing needs to be computed.
+
+460
+00:54:52,769 --> 00:54:59,633
+For larger moves, a warm start needs about half the steps of a full solve, so the gain is at most a factor of about two.
+
+461
+00:55:00,833 --> 00:55:07,292
+First result: when nothing is recomputed, the nulls do not notice a common shift of up to three tenths of a waist.
+
+462
+00:55:07,512 --> 00:55:13,544
+The ratio of crosstalk to that of a new solve stays between zero point seven and one point six.
+
+463
+00:55:13,764 --> 00:55:27,168
+The reason is in the loss: the dark region around each non-addressed ion is a disc of one and a half waists, while C max is evaluated on discs of one waist, so the solver has already made each null wider than needed.
+
+464
+00:55:27,388 --> 00:55:29,219
+What is lost is light on the ion.
+
+465
+00:55:29,439 --> 00:55:45,728
+The spot stays where it was and the ion moves down its Gaussian profile, exactly as the formula predicts: ninety nine percent at a tenth of a waist, ninety three at two tenths, eighty five at three tenths, sixty three at half a waist, and only fourteen percent at a full waist.
+
+466
+00:55:45,948 --> 00:55:51,513
+If only one addressed ion moves, the same loss appears as non-uniformity between the spots.
+
+467
+00:55:52,713 --> 00:55:54,545
+Second result, for three of nine.
+
+468
+00:55:54,765 --> 00:56:04,435
+The four panels are the four kinds of change; the dashed grey line is a full cold solve, the red diamonds the old hologram, and the coloured lines the update routes.
+
+469
+00:56:04,655 --> 00:56:16,832
+A thousand warm steps with the gentle setting match a cold solve for changes up to three tenths of a waist, for three or five addressed ions, in zero point nine instead of one point six seconds.
+
+470
+00:56:17,052 --> 00:56:19,452
+But it fails for changes of one waist and more.
+
+471
+00:56:19,672 --> 00:56:30,164
+The hotter setting stays within about a factor of two of a cold solve for every kind of change up to one waist, making it the safer choice, and the better one for one or two addressed ions.
+
+472
+00:56:30,384 --> 00:56:35,565
+Six hundred steps are two to three times worse once the change exceeds a tenth of a waist.
+
+473
+00:56:35,785 --> 00:56:41,280
+At equal time, the warm start beats a shortened cold solve for two or more addressed ions.
+
+474
+00:56:41,500 --> 00:56:49,763
+Refinement alone and the phase ramp do not work: refinement leaves the spots where they were, and the ramp moves the spots but ruins the nulls.
+
+475
+00:56:50,963 --> 00:56:52,507
+Why is there no cheap update?
+
+476
+00:56:52,727 --> 00:56:54,639
+Here is the key insight of the study.
+
+477
+00:56:54,859 --> 00:56:57,167
+The spots are easy; the noise is the work.
+
+478
+00:56:57,387 --> 00:57:02,998
+The grey-scale hologram for any positions is just a formula, and every cold solve starts from it.
+
+479
+00:57:03,218 --> 00:57:12,062
+The two thousand steps are spent deciding, mirror by mirror, how to round that pattern to on and off so that the rounding error stays away from the dark ions.
+
+480
+00:57:12,282 --> 00:57:16,862
+That decision is tied to where the fringes of the carrier grating fall on the mirror grid.
+
+481
+00:57:17,082 --> 00:57:21,575
+Move the spots, and the fringes move, so the rounding has to be decided again.
+
+482
+00:57:21,795 --> 00:57:23,256
+The size can be estimated.
+
+483
+00:57:23,476 --> 00:57:26,816
+A shift of the image is a phase ramp across the D M D.
+
+484
+00:57:27,036 --> 00:57:34,262
+At the edge of a spot's hologram, the fringes move by about one point three times the shift in waists, measured in mirrors.
+
+485
+00:57:34,482 --> 00:57:40,462
+A shift of three hundredths of a waist moves them by four hundredths of a mirror, and almost nothing changes.
+
+486
+00:57:40,682 --> 00:57:45,480
+Three tenths of a waist moves them by almost half a mirror, and much must be re-rounded.
+
+487
+00:57:45,700 --> 00:57:51,152
+A full waist moves them by more than a mirror, and the old pattern carries no useful information there.
+
+488
+00:57:51,372 --> 00:57:53,541
+That is exactly the scale seen in the data.
+
+489
+00:57:53,761 --> 00:58:04,904
+There is also no single nearby solution to slide to: two cold solves for positions only a hundredth of a waist apart differ in more than ten thousand mirrors, yet are equally good.
+
+490
+00:58:06,104 --> 00:58:08,320
+Large moves can be reached in small steps.
+
+491
+00:58:08,540 --> 00:58:19,251
+Twenty successive updates of a tenth of a waist each, two waists in total, which fails as a single update, keep the crosstalk at or below the level of a cold solve at every step.
+
+492
+00:58:19,471 --> 00:58:23,452
+Errors do not accumulate, and the relative spot phases are preserved.
+
+493
+00:58:23,672 --> 00:58:26,892
+The table condenses the findings into a recommendation.
+
+494
+00:58:27,112 --> 00:58:29,928
+Up to a tenth of a waist: keep the old hologram.
+
+495
+00:58:30,148 --> 00:58:33,887
+Up to two tenths: keep it if eight percent less light is acceptable.
+
+496
+00:58:34,107 --> 00:58:37,594
+Two tenths to half a waist: warm start for a thousand steps.
+
+497
+00:58:37,814 --> 00:58:41,992
+Beyond that: cold solve, and for scans, a chain of small warm starts.
+
+498
+00:58:42,212 --> 00:58:55,392
+So what is useful is a cache with a position tolerance, which returns a stored hologram at once when a request is within about a tenth of a waist, plus chained warm starts for scans and drift tracking at roughly half the cost.
+
+499
+00:58:55,612 --> 00:58:58,673
+What is not useful is the hope of real-time updates.
+
+500
+00:58:58,893 --> 00:59:05,493
+Neither the cache nor the warm start is in the library or server yet; they exist in the benchmark scripts only.
+
+501
+00:59:06,693 --> 00:59:12,574
+The study exposed something more important than the question it was meant to answer: a flaw in the refinement.
+
+502
+00:59:12,794 --> 00:59:19,486
+The objective contains the non-uniformity of the addressed spots, computed from the mean over each disc's grid points.
+
+503
+00:59:19,706 --> 00:59:29,700
+The fine grid pitch had been chosen so that every ion of the evenly spaced benchmark chain lies exactly on a grid point, so all discs were sampled identically.
+
+504
+00:59:29,920 --> 00:59:51,486
+For any other positions the discs are sampled differently, for example one hundred forty one points against one hundred forty eight, equal spots appear unequal by a few percent, and because the uniformity term is weighted far more heavily than a crosstalk of ten to the minus six, the refinement flipped mirrors to correct this sampling artefact and gave up the nulls in exchange.
+
+505
+00:59:51,706 --> 01:00:03,287
+On uneven chains, v two fast and v two deep returned crosstalk between two times ten to the minus six and five times ten to the minus five, instead of below ten to the minus six.
+
+506
+01:00:03,507 --> 01:00:09,920
+The benchmark never showed it because it uses the even chain, but real ion chains are not evenly spaced.
+
+507
+01:00:10,140 --> 01:00:20,640
+The fix, made on fourteen December, weights each disc by the mean ideal intensity over its own sample points; uneven chains now reach the same level as the even one.
+
+508
+01:00:20,860 --> 01:00:32,327
+One further observation, not yet a recommendation: switching the uniformity term off lowered the crosstalk four to twelve times in all eighteen checked cases, with the uniformity unchanged.
+
+509
+01:00:32,547 --> 01:00:36,451
+That has only been checked in those cases, so the default was not changed.
+
+510
+01:00:37,651 --> 01:00:47,254
+The last technical topic is speed, from work done on eighteen December, again with Claude writing the kernels and running the simulations on the server's double-pass model.
+
+511
+01:00:47,474 --> 01:00:50,208
+First, where does the time of one annealing step go?
+
+512
+01:00:50,428 --> 01:01:04,112
+A profile of v two fast shows about two thirds of a millisecond per step: the fused update kernel takes the largest share, then the two large half-precision matrix products, the two small products, and about fifty small kernels.
+
+513
+01:01:04,332 --> 01:01:17,751
+Each large piece is already close to a hardware limit: the update kernel runs as fast as a kernel that only copies the same bytes, and the forward product reaches over ninety percent of the G P U's half-precision peak.
+
+514
+01:01:17,971 --> 01:01:21,045
+So a faster step needs fewer bytes or fewer launches.
+
+515
+01:01:21,265 --> 01:01:37,578
+The graph loop does both: the update kernel moves thirty two instead of forty four bytes per mirror, the small products use the faster TF32 mode, and the scaling of the half-precision field is decided on the G P U, so the whole step becomes one CUDA graph replay.
+
+516
+01:01:37,798 --> 01:01:46,610
+A hologram then takes about one point two seconds for v two fast settings and two seconds for v two deep, instead of one and a half and two and a half.
+
+517
+01:01:47,810 --> 01:01:53,276
+To go much faster we need fewer mirrors, and here the sigmoid factor from part three returns.
+
+518
+01:01:53,496 --> 01:02:04,348
+Once theta over T exceeds about nine, the sigmoid is flat: that mirror is already on or off as far as the field is concerned, and because the temperature only falls, it stays there.
+
+519
+01:02:04,568 --> 01:02:09,239
+The table tracks the fraction of mirrors not yet in that range along the standard anneal.
+
+520
+01:02:09,459 --> 01:02:16,849
+After one hundred of two thousand steps, only a quarter remain undecided; by step one thousand, less than one percent.
+
+521
+01:02:17,069 --> 01:02:26,682
+So after a twentieth of the run, three quarters of the three million mirrors no longer change the field, yet the dense loop keeps reading and writing all of them at every step.
+
+522
+01:02:26,902 --> 01:02:31,103
+It is like re-checking a finished crossword square by square at every new clue.
+
+523
+01:02:31,323 --> 01:02:40,808
+The picture has one limit: a mirror that saturated in the wrong direction could in principle still be pulled back by Adam in the dense loop, but not once it is frozen.
+
+524
+01:02:41,028 --> 01:02:44,126
+The quality comparison is the test of whether that matters.
+
+525
+01:02:45,326 --> 01:02:52,152
+The active-set loop keeps the schedule, the loss and the Adam update, and works only on the mirrors that are still undecided.
+
+526
+01:02:52,372 --> 01:02:53,482
+Five ingredients.
+
+527
+01:02:53,702 --> 01:03:02,854
+First, an active list: a mirror past the threshold of nine is frozen at its binary value for good, and the list is filtered at seventeen fixed steps.
+
+528
+01:03:03,074 --> 01:03:07,947
+Thresholds from six to sixteen gave the same crosstalk; four and three were clearly worse.
+
+529
+01:03:08,167 --> 01:03:10,334
+Second, the gradient by interpolation.
+
+530
+01:03:10,554 --> 01:03:18,673
+The error field propagated back to the D M D contains only the spatial frequencies of the small zoom window, so it is band-limited.
+
+531
+01:03:18,893 --> 01:03:30,935
+It is computed on a coarse grid with two small matrix products and interpolated to each active mirror with a six by six least-squares kernel, with an error smaller than the half-precision rounding of the dense loop.
+
+532
+01:03:31,155 --> 01:03:33,983
+That removes the largest matrix product of the step.
+
+533
+01:03:34,203 --> 01:03:45,571
+Third, the forward field uses the dense product while more than six percent of mirrors are active, and below that, the constant field of the frozen mirrors plus an exact sum over the active ones.
+
+534
+01:03:45,791 --> 01:03:48,535
+Fourth, the loss gradient in five small kernels.
+
+535
+01:03:48,755 --> 01:03:53,646
+Fifth, the schedule lives on the G P U, so each step is a single graph replay.
+
+536
+01:03:53,866 --> 01:04:04,765
+The cost per step falls from half a millisecond at the start to seven hundredths of a millisecond late in the run, and the main loop takes about a third of a second instead of a little over one second.
+
+537
+01:04:05,965 --> 01:04:15,264
+Here is the result through the library on the four cases: time per hologram and median crosstalk over five seeds, for the default, graph and active loops.
+
+538
+01:04:15,484 --> 01:04:22,494
+The active loop takes about four tenths of a second with v two fast settings and about six tenths with v two deep settings.
+
+539
+01:04:22,714 --> 01:04:34,281
+On quality, remember the earlier lesson: five-seed medians move by tens of percent with changes that only alter rounding, so the cases that seemed to differ were repeated with fifteen seeds.
+
+540
+01:04:34,501 --> 01:04:37,121
+On two of nine and five of nine the loops agree.
+
+541
+01:04:37,341 --> 01:04:55,232
+On three of nine, the v two fast median rises from five point eight times ten to the minus seven with the default loop, to seven point four with the graph loop, to eight point seven with the active loop, and v two deep rises from three point six to four point zero, all with overlapping ranges.
+
+542
+01:04:55,452 --> 01:04:59,763
+So: equal quality on most cases, and a possibly real loss on one.
+
+543
+01:04:59,983 --> 01:05:02,646
+Uniformity and delivered power are unchanged.
+
+544
+01:05:02,866 --> 01:05:10,680
+Importantly, these loops are separate options: the default methods were checked to be bit-identical to before by hashing every frame.
+
+545
+01:05:10,900 --> 01:05:21,281
+And note the practical upshot: v two deep active, at about six tenths of a second, has lower crosstalk than the default v two fast at one and a half seconds, in every case.
+
+546
+01:05:21,501 --> 01:05:26,135
+On the server these are the methods v two fast active and v two deep active.
+
+547
+01:05:27,335 --> 01:05:28,706
+Now the practical guide.
+
+548
+01:05:28,926 --> 01:05:33,040
+This table condenses everything into a recommendation per situation.
+
+549
+01:05:33,260 --> 01:05:35,002
+Simple is for alignment only.
+
+550
+01:05:35,222 --> 01:05:42,135
+Random gives a pattern immediately if ten to the minus five is acceptable, and is also used for the secondary gratings.
+
+551
+01:05:42,355 --> 01:05:45,673
+I F T A is for continuity with earlier and published work.
+
+552
+01:05:45,893 --> 01:05:47,386
+Callum is a reference only.
+
+553
+01:05:47,606 --> 01:05:51,042
+Unified v two is for when there is no CUDA G P U.
+
+554
+01:05:51,262 --> 01:05:53,702
+Two situations deserve explicit mention.
+
+555
+01:05:53,922 --> 01:06:06,727
+When you are first locating the ions in a new chain, and a single tight beam is scanned in x and y, there are no dark sites to protect and the positions change at every step, so the ion-aware solvers do not apply.
+
+556
+01:06:06,947 --> 01:06:11,840
+Use gradient: it keeps the entire window clean and takes half a second per position.
+
+557
+01:06:12,060 --> 01:06:18,982
+Once the sites are known, v two fast is the default and v two deep is the choice when an extra second is affordable.
+
+558
+01:06:19,202 --> 01:06:20,806
+Both need the list of all sites.
+
+559
+01:06:21,026 --> 01:06:32,816
+And when time per hologram matters, v two deep active gives lower crosstalk than v two fast in less than half the time, with the caveat that the active methods have not yet been run on the D M D.
+
+560
+01:06:34,016 --> 01:06:42,562
+On the D M D server, a pattern is computed with compute hologram, given the spot positions in I P one, a beam waist, and a method.
+
+561
+01:06:42,782 --> 01:06:43,842
+Points to observe.
+
+562
+01:06:44,062 --> 01:06:56,740
+The default method of the call is random and the default waist is fifteen micrometres; for a one micrometre waist at the Bloodstone ions you must pass a beam waist of sixteen point eight five four micrometres.
+
+563
+01:06:56,960 --> 01:07:02,006
+The ion-aware methods need all ion sites, set beforehand with set ion sites.
+
+564
+01:07:02,226 --> 01:07:11,382
+The server's default scale of one for I F T A reproduces the historical setting; one point three delivers one point six nine times the power.
+
+565
+01:07:11,602 --> 01:07:29,067
+Since fourteen December the server always computes the double-pass frame on a sixteen hundred by nineteen sixty model; on it, v two fast takes about one and a half seconds and v two deep about two and a half, and the first call after start-up adds about a second of G P U initialization.
+
+566
+01:07:29,287 --> 01:07:33,297
+And remember that the server currently uses unit illumination amplitude.
+
+567
+01:07:34,497 --> 01:07:37,832
+Now the limitations, which are as important as the results.
+
+568
+01:07:38,052 --> 01:07:44,908
+The results rest on a scalar, paraxial Fourier model of ideal on-off mirrors with a measured amplitude and phase.
+
+569
+01:07:45,128 --> 01:07:50,616
+Several effects are absent from it, and each can be expected to add light at the dark sites on the bench.
+
+570
+01:07:50,836 --> 01:07:59,031
+Light from off mirrors and from the gaps and edges of the mirrors, and scatter from surfaces, does not pass through the hologram and is not cancelled by it.
+
+571
+01:07:59,251 --> 01:08:11,243
+Errors in the calibration maps matter enormously: cancelling to ten to the minus seven in intensity means a residual field of only three times ten to the minus four of the peak amplitude.
+
+572
+01:08:11,463 --> 01:08:17,592
+The model ends at I P one, so relay aberrations enter only as far as they are in the measured maps.
+
+573
+01:08:17,812 --> 01:08:20,993
+And mirror tilt and flatness variations are not modelled.
+
+574
+01:08:21,213 --> 01:08:32,047
+For orientation: published camera measurements with I F T A holograms are at ten to the minus four, and ten to the minus five with the additional measures of Mahato and Islam.
+
+575
+01:08:32,267 --> 01:08:37,450
+The simulated I F T A values here are ten to the minus six to ten to the minus five.
+
+576
+01:08:37,670 --> 01:08:48,912
+That gap shows how much of the measured crosstalk came from effects outside the model, and it cautions against expecting the simulated ten to the minus seven to appear on the bench without further work.
+
+577
+01:08:50,112 --> 01:08:57,568
+The limits of the evidence: one apparatus and one data set, chains of nine and twenty sites, four addressing patterns each.
+
+578
+01:08:57,788 --> 01:09:03,020
+The twenty-ion results come from a short prototype and show five percent non-uniformity.
+
+579
+01:09:03,240 --> 01:09:09,481
+The contributions of the individual ingredients of the production solvers were not separated at two thousand steps.
+
+580
+01:09:09,701 --> 01:09:20,185
+And C max is a disc average, while an ion samples the light over the much smaller extent of its motion; a metric matched to the actual ion wave packet has not been used.
+
+581
+01:09:20,405 --> 01:09:37,820
+The open items in the software: the server does not yet use the measured amplitude map, and its sign convention for the phase maps differs from the benchmark scripts; both must be reconciled against a measurement before the simulated numbers can be expected to apply to server-generated patterns.
+
+582
+01:09:38,040 --> 01:09:43,644
+Sub-second solves now exist, but were compared only in simulation on the nine-ion chain.
+
+583
+01:09:43,864 --> 01:09:49,680
+Moved ions cannot be handled cheaply, and the cache and warm start live only in benchmark scripts.
+
+584
+01:09:49,900 --> 01:09:57,144
+And the uniformity term of the refinement may be costing a factor of four to twelve in crosstalk, which deserves a proper study.
+
+585
+01:09:58,344 --> 01:10:01,260
+So what is the natural order of experimental checks?
+
+586
+01:10:01,480 --> 01:10:09,934
+First, a camera in an image plane, with high dynamic range: compare I F T A, gradient and v two deep patterns for the same target.
+
+587
+01:10:10,154 --> 01:10:14,298
+That tests the model up to that plane and reveals the floor set by stray light.
+
+588
+01:10:14,518 --> 01:10:22,843
+Second, shifted and perturbed patterns: check that the ranking of methods survives small changes of position and a recalibration of the maps.
+
+589
+01:10:23,063 --> 01:10:32,227
+Third, the ion as detector: measure the scattering rate of an ion at a dark site relative to an addressed site, as Motlakunta and colleagues did.
+
+590
+01:10:32,447 --> 01:10:35,695
+Only this measurement contains the complete optical path.
+
+591
+01:10:35,915 --> 01:10:46,951
+Fourth, if the measured crosstalk turns out to be limited by the model rather than by stray light, the model can be corrected with the measurements themselves, in the manner of camera-in-the-loop calibration.
+
+592
+01:10:47,171 --> 01:10:48,761
+That has not been attempted yet.
+
+593
+01:10:49,961 --> 01:10:50,853
+To summarize.
+
+594
+01:10:51,073 --> 01:10:56,057
+A binary hologram is a problem of placing an unavoidable error where it does no harm.
+
+595
+01:10:56,277 --> 01:10:59,833
+I F T A does this for a window, by alternating projections.
+
+596
+01:11:00,053 --> 01:11:08,974
+Minimizing an explicit loss by annealed gradient descent does the same three times faster, and turns the definition of harm into a design choice.
+
+597
+01:11:09,194 --> 01:11:35,186
+Defining harm by the ion sites, choosing the spot phases for an efficient hologram, and polishing the binary pattern with exact single-mirror flips lowers the simulated worst-case crosstalk on the nine-ion Bloodstone benchmark from ten to the minus six to ten to the minus five for I F T A, down to two times ten to the minus eight to four times ten to the minus seven for v two deep, and triples the power delivered to five ions.
+
+598
+01:11:35,406 --> 01:11:40,754
+The active-set loop then brings that quality to well under a second, equal on most cases.
+
+599
+01:11:40,974 --> 01:11:47,637
+Whether the bench follows the simulation is the open question, and the verification sequence is the way to answer it.
+
+600
+01:11:47,857 --> 01:11:49,006
+Thank you for listening.
+

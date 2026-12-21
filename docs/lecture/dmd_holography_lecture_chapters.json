@@ -1,0 +1,78 @@
+{
+ "total_seconds": 4309.8,
+ "slides": 63,
+ "chapters": [
+  {
+   "start": "00:00:00",
+   "chapter": "Introduction"
+  },
+  {
+   "start": "00:05:50",
+   "chapter": "Part I: The optical system"
+  },
+  {
+   "start": "00:10:43",
+   "chapter": "Part I: Encoding with on/off mirrors"
+  },
+  {
+   "start": "00:16:28",
+   "chapter": "Part II: Why binarization is hard"
+  },
+  {
+   "start": "00:20:04",
+   "chapter": "Part II: How results are measured"
+  },
+  {
+   "start": "00:23:33",
+   "chapter": "Part II: The IFTA baseline"
+  },
+  {
+   "start": "00:25:54",
+   "chapter": "Part III: The gradient method"
+  },
+  {
+   "start": "00:33:35",
+   "chapter": "Part III: Making it fast"
+  },
+  {
+   "start": "00:36:12",
+   "chapter": "Part IV: A loss that knows where the ions are"
+  },
+  {
+   "start": "00:39:35",
+   "chapter": "Part IV: Choosing the phases of the spots"
+  },
+  {
+   "start": "00:42:27",
+   "chapter": "Part IV: Discrete refinement"
+  },
+  {
+   "start": "00:46:41",
+   "chapter": "Part V: Nine ions, all methods"
+  },
+  {
+   "start": "00:48:47",
+   "chapter": "Part V: The best solvers by medians"
+  },
+  {
+   "start": "00:51:27",
+   "chapter": "Part V: Twenty ions, repeatability, drift"
+  },
+  {
+   "start": "00:53:45",
+   "chapter": "Part V: Updating a hologram when ions move"
+  },
+  {
+   "start": "01:00:37",
+   "chapter": "Part V: Faster main loops"
+  },
+  {
+   "start": "01:05:26",
+   "chapter": "Part V: Choosing a method"
+  },
+  {
+   "start": "01:07:34",
+   "chapter": "Part V: Limitations and summary"
+  }
+ ]
+}

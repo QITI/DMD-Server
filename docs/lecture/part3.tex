@@ -1,0 +1,197 @@
+%% SLIDE
+%% CHAPTER: Part III: The gradient method
+\begin{frame}{A continuous relaxation of the binary pattern}
+\begin{columns}[T]
+\begin{column}{0.48\textwidth}
+\begin{itemize}\setlength{\itemsep}{3pt}
+\item Minimize a loss over $h\in\{0,1\}^n$, $n\approx3\times10^6$: no exhaustive search; testing one mirror at a time is far too slow as the main optimizer.
+\item Route taken: \textbf{deterministic annealing}. A latent $\theta_j$ per mirror and
+\[ h_j=\sig(\theta_j/T),\qquad \frac{\partial h_j}{\partial\theta_j}=\frac{h_j(1-h_j)}{T}. \]
+\item High $T$: grey values. $T\to0$: a step. Final pattern: $h_j=1$ where $\theta_j>0$.
+\item The derivative vanishes for decided mirrors; updates go to undecided ones.
+\end{itemize}
+\end{column}
+\begin{column}{0.5\textwidth}
+\begin{tikzpicture}
+\begin{axis}[width=\textwidth,height=5.6cm,xlabel={latent $\theta$},xmin=-2.5,xmax=2.5,ymin=-0.05,ymax=2.2,
+    legend pos=north west,legend style={font=\tiny,draw=none,fill=white,fill opacity=0.85},
+    grid=both,grid style={gray!15},tick label style={font=\scriptsize},label style={font=\scriptsize}]
+\addplot[black!60,thick,domain=-2.5:2.5,samples=100] {1/(1+exp(-x/1.0))};
+\addlegendentry{$T=1$: grey}
+\addplot[cAccent,very thick,domain=-2.5:2.5,samples=140] {1/(1+exp(-x/0.15))};
+\addlegendentry{$T=0.15$}
+\addplot[cGrad,very thick,dashed,domain=-2.5:2.5,samples=200] {1/(1+exp(-x/0.02))};
+\addlegendentry{$T=0.02$: nearly binary}
+\addplot[cTeal,thick,dotted,domain=-2.5:2.5,samples=140] {0.25*(1/0.15)*exp(-x/0.15)/(1+exp(-x/0.15))^2};
+\addlegendentry{gradient weight ($T=0.15$)}
+\end{axis}
+\end{tikzpicture}
+\end{column}
+\end{columns}
+\end{frame}
+%% SAY
+Part three: the gradient method. The task is to minimize a loss over three million binary variables. Exhaustive search is out of the question, and direct binary search, which tests one mirror at a time, needs far too many evaluations to serve as the main optimizer; it returns later as a final polish. Gradient descent needs continuous variables. The route taken here is deterministic annealing: optimize a smooth family of problems that gradually approaches the binary one. Each mirror gets a real latent variable theta, and the pattern is the sigmoid of theta divided by a temperature T. At high temperature the sigmoid is gentle and the pattern takes grey values; as T goes to zero it becomes a step. The final pattern is simply: mirror on where theta is positive. The derivative of the pattern with respect to theta is h times one minus h, over T. It vanishes for mirrors that are already near zero or one, and is largest for undecided mirrors. The plot shows the sigmoid at three temperatures and, dotted, this gradient weight. As the temperature falls, the set of mirrors that still receive updates shrinks to those near the threshold. Remember this; it becomes the key to the fastest solver at the very end.
+
+%% SLIDE
+\begin{frame}{The annealing schedule}
+\begin{itemize}\setlength{\itemsep}{4pt}
+\item Geometric: $T_k=T_0\,(T_1/T_0)^{k/(N-1)}$, $\;T_0=1$, $T_1=0.003$.
+\item Deterministic start: $\theta_j=\operatorname{logit}(h^{\mathrm{id}}_j)$, so the first pattern \emph{is} the grey-scale hologram.
+\item \textbf{The end must be cold enough.} With $T_1=0.02$ the relaxed loss of a ten-spot run was $\ee{7.6}{-4}$, but $\ee{3.9}{-3}$ after thresholding. Fidelity: $0.9957$ ($T_1=0.02$), $0.9968$ ($0.005$), $0.9969$ ($0.001$). Default $0.003$ is in the flat region.
+\item \textbf{The start must be hot enough.} At 250 steps: $T_0=1$ gave $0.9986$ and $0.9975$ (5 and 10 spots); $T_0=0.3$ at most $0.9872$, $0.9908$; $T_0=0.1$ at most $0.645$, $0.821$.
+\end{itemize}
+\vspace{4pt}
+\intu{At high temperature every mirror is a dimmer, and the problem is smooth. Cooling turns dimmers into switches; each mirror commits while its neighbours are still grey and can compensate. A sudden quench equals thresholding. The problem is not convex at any temperature: the result is a good local optimum, not a certified global one.}
+\end{frame}
+%% SAY
+The temperature falls geometrically over the run, from one to three thousandths. The latent variables start from the grey-scale hologram, so at the first step the pattern is exactly that hologram; the start is deterministic. Two measurements fix the end points. The final temperature must be low enough that the relaxed pattern is nearly binary, otherwise the last step, thresholding, changes the pattern and undoes part of the optimization. With a final temperature of zero point zero two, the loss of a ten-spot run was about five times higher after thresholding than before. Lowering it closed most of that gap, and the default of three thousandths lies in the flat region. The initial temperature must be high enough for the smooth phase to do its work: starting at zero point three, or zero point one, was clearly worse than starting at one. The picture behind this is annealing. At high temperature every mirror is a dimmer and the problem is easy. Slow cooling turns the dimmers into switches, and each mirror commits while its neighbours are still partly grey and can compensate for the error it introduces. A sudden quench would be the same as thresholding. But the picture is only a guide: the problem is not convex at any temperature, and the result is a good local optimum, not a certified global one.
+
+%% SLIDE
+\begin{frame}{The loss function (window version)}
+\[
+L=\underbrace{\frac{\sum_W |g-P|^2}{\sum_W |P|^2}}_{\text{fit}}
+\;+\;\alpha K\underbrace{\Big(\frac1{N_W}\sum_W \mathrm{ix}^{\,q}\Big)^{1/q}}_{\text{tail}},
+\qquad
+\mathrm{ix}=\frac{|g-cP|^2}{I_{\mathrm{pk}}},\quad c=\frac{\langle P,g\rangle}{\langle P,P\rangle}
+\]
+Defaults: $\alpha=0.1$, $q=4$, $s=1.3$.
+\begin{itemize}\setlength{\itemsep}{4pt}
+\item \textbf{Fit}: right amplitude \emph{and} phase everywhere, including the scale $s$; this is what uses the binary headroom. Alone it controls the average, not the largest error: one spot, $F=0.9994$ but $\IXmax=\ee{2.6}{-4}$.
+\item \textbf{Tail}: a power mean of the error intensity, between the average ($q=1$) and the maximum ($q\to\infty$). For $q=4$ it follows the maximum within about one order of magnitude, and its gradient goes to the worst pixels.
+\item $K$ puts both terms on the same footing; the loss is invariant to scaling laser power and target together.
+\end{itemize}
+\end{frame}
+%% SAY
+The relaxation needs a loss to minimize, and its choice decides what a good hologram means. The window loss has two terms. The fit term is the squared distance between the field and the scaled target, relative to the target power. It demands the right amplitude and phase at every pixel, including the overall scale s, so a field with the right shape but too little amplitude is penalized. That is what makes the optimizer use the binary headroom. But the fit term is an average. On its own it gives high fidelity without controlling the largest error: for one spot, fidelity zero point nine nine nine four, but a worst-pixel error of two point six times ten to the minus four. The tail term addresses the largest error. It takes the error intensity at each pixel, after fitting the best complex factor c, and forms a power mean of order q. A power mean interpolates between the average, at q equals one, and the maximum, as q goes to infinity. With q equals four it follows the maximum to within about an order of magnitude while staying smooth, and its gradient concentrates on the pixels with the largest error. The factor K puts both terms on the same footing, and the whole loss is unchanged if laser power and target are scaled together.
+
+%% SLIDE
+\begin{frame}{Three details of the tail term, settled by experiment}
+\begin{enumerate}\setlength{\itemsep}{5pt}
+\item \textbf{Take the residual after fitting $c$.} On $g-P$ directly, a fourth-order norm made things worse (ten spots, $s=1.6$: $F$ $0.9986\to0.9924$, $\IXmax$ $\ee{6.5}{-4}\to\ee{9.8}{-4}$): the largest $|g-P|$ sit at the spot peaks, an amplitude mismatch irrelevant to crosstalk. With $c$ fitted the largest residuals are true shape errors, and $\IXmax$ falls about tenfold.
+\item \textbf{Moderate order and weight.} $q=8$ or $\alpha\ge3$ were worse; for one spot $\alpha=0.3$ already costs fidelity.
+\item \textbf{Normalize before raising to a power.} In single precision $\mathrm{ix}^8$ underflows for $\mathrm{ix}\sim10^{-6}$.
+\end{enumerate}
+\vspace{2pt}
+{\small\begin{tabular}{@{}lccc@{}}
+\toprule
+Case (generic test) & $\alpha$, $q$ & Fidelity & $\IXmax$\\
+\midrule
+10 spots, $s=1.6$ & 0 & 0.9986 & $\ee{6.5}{-4}$\\
+10 spots, $s=1.6$ & 1, 4 & 0.9978 & $\ee{6.2}{-5}$\\
+1 spot, $s=1.3$ & 0 & 0.9994 & $\ee{2.6}{-4}$\\
+1 spot, $s=1.3$ & 0.1, 4 & 0.9989 & $\ee{8.8}{-6}$\\
+\bottomrule
+\end{tabular}}
+\end{frame}
+%% SAY
+Three details of the tail term were settled by experiment, and each carries a lesson. First, the residual must be taken after fitting the complex factor c. Applied to the plain difference from the fixed target, a fourth-order norm made the result worse, because the largest differences sit at the spot peaks, where a slight shortfall in overall amplitude gives a large absolute error. The high-order norm then spends its effort on an amplitude mismatch that has nothing to do with crosstalk. With the factor fitted, the amplitude mismatch drops out, the largest residuals are true shape errors, and the worst-pixel error falls by about a factor of ten. The table shows it: for one spot, adding the tail term with weight zero point one takes the worst error from two point six times ten to the minus four down to under ten to the minus five, at a tiny cost in fidelity. Second, moderate order and weight are best; order eight or large weights were worse. Third, a numerical point: in single precision, raising values around ten to the minus six to the eighth power underflows, so the code divides by the current maximum first, which is mathematically equivalent.
+
+%% SLIDE
+\begin{frame}{The gradient through the optics}
+\[ \theta\;\mapsto\;h=\sig(\theta/T)\;\mapsto\;u=Ah\;\mapsto\;g=\M u\;\mapsto\;L \]
+\[ dL=\RE\langle E,dg\rangle,\quad E=2\frac{\partial L}{\partial g^*}
+\quad\Longrightarrow\quad
+\frac{\partial L}{\partial\theta_j}=\frac{h_j(1-h_j)}{T}\,\RE\big[A_j^*(\M^{\mathsf H}E)_j\big] \]
+\begin{itemize}\setlength{\itemsep}{4pt}
+\item $E$: the weighted error field in the window, in closed form (fit term: $E=2(g-P)/\sum|P|^2$).
+\item $\M^{\mathsf H}E$: that error propagated back to the DMD. Its value at mirror $j$ says how the light from that mirror correlates with the error.
+\end{itemize}
+\keybox{Cost of the gradient}{One forward transform, a closed-form computation on the window, one adjoint transform. No automatic differentiation. Checked against autodiff in the library's tests.}
+\end{frame}
+%% SAY
+To minimize a function of three million variables in half a second, its gradient must cost about as much as evaluating the loss. The loss depends on the latent variables through a chain: sigmoid, multiply by the illumination, transform to the image plane, then the loss. Only the last link is complicated, and it acts on the small image-plane array. Using the Wirtinger derivative, we write the change of the loss in terms of an error field E on the window, which is available in closed form; for the fit term it is simply twice the difference between field and target, divided by the target power. Because the optics are linear, the gradient with respect to each mirror is the real part of the conjugate illumination times the adjoint transform of E, times the sigmoid factor we saw before. This has a direct reading. E is the error in the image plane, weighted by how much each pixel matters. The adjoint carries that error back to the D M D, where its value at a mirror says how the light from that mirror is correlated with the error. Projecting onto the illumination gives the change of loss if that mirror were opened slightly, and the sigmoid factor restricts the update to undecided mirrors. The cost is one forward transform, a cheap closed-form step, and one adjoint transform, with no automatic differentiation. The formula is checked against automatic differentiation in the library's tests.
+
+%% SLIDE
+\begin{frame}{The optimizer: Adam}
+\begin{itemize}\setlength{\itemsep}{4pt}
+\item Per mirror, inside the same GPU kernel: $\beta_1=0.9$, $\beta_2=0.999$, $\epsilon=10^{-8}$; learning rate falls geometrically $0.15\to0.05$.
+\item Adam divides by the running gradient magnitude: the step in $\theta$ is of order $\mu$ whatever the gradient scale. This makes the factor $1/T$ (up to $333$) harmless.
+\end{itemize}
+\vspace{2pt}
+\textbf{Measured alternatives (generic test)}
+\begin{itemize}\setlength{\itemsep}{3pt}
+\item No momentum: fidelity $0.9906$--$0.9931$ against $0.9982$.
+\item Lion (sign of the momentum): $0.9947$--$0.9951$ against $0.9978$.
+\item Rates $0.1$--$0.15$ better than $0.05$, $0.2$, $0.3$.
+\end{itemize}
+\vspace{2pt}
+\caut{Sensitivity to rounding. A learning rate of $0.149$ or $0.151$ instead of $0.150$ moved a short run's fidelity between $0.9951$ and $0.9963$; $\IXmax$ differs by up to $2\times$ between implementations from rounding alone. Differences of this size between single runs are not significant.}
+\end{frame}
+%% SAY
+The latent variables are updated with Adam, written out inside the same G P U kernel that evaluates the gradient, with the usual momentum constants and a learning rate that falls geometrically from zero point one five to zero point zero five. Adam divides by the running magnitude of the gradient, so the step in theta is of the order of the learning rate regardless of the gradient's scale. That is what makes the one over T factor harmless, even though it grows to three hundred thirty three at the end of the schedule. The alternatives were measured. Without momentum, fidelity dropped noticeably. Lion, which keeps only the sign of the momentum, was also worse. A plausible reading is that momentum averages the gradient over the many iterations during which a mirror hovers near its threshold, but that interpretation was not tested separately. And a caution that echoes the earlier rule: changing the learning rate from zero point one five zero to zero point one four nine moved a short run's fidelity noticeably, and the worst-pixel error differs by up to a factor of two between implementations from rounding alone. Differences of that size between single runs are not significant.
+
+%% SLIDE
+%% CHAPTER: Part III: Making it fast
+\begin{frame}{Making it fast: from $3.7$ to $0.99\,$ms per iteration}
+\begin{columns}[T]
+\begin{column}{0.55\textwidth}
+\textbf{1. Compute only the window.} The 2D transform factorizes: multiply by the $65$ needed rows of the DFT matrix along $y$, then a 1D FFT along $x$. Exact; a reordering of the same sums. Wins up to about $140$ rows; zoom grids use two matrix products.
+
+\smallskip
+\textbf{2. One pass over the mirrors.} Gradient, Adam update and the new field in one compiled kernel: $48$ bytes per mirror, at the GPU's memory bandwidth (about $400\,$GB/s).
+
+\smallskip
+\textbf{3. Avoid launch overhead.} About twenty tiny GPU operations for $E$ cost $1.1\,$ms per step to launch from Python; recorded once as a CUDA graph and replayed.
+\end{column}
+\begin{column}{0.43\textwidth}
+{\small\begin{tabular}{@{}lc@{}}
+\toprule
+Version & ms/iter\\
+\midrule
+Autodiff, full transforms & 3.7\\
+Analytic grad., pruned, fused & 1.38\\
+\quad + TF32 adjoint & 1.23\\
+\quad + fp32 kernel, real products & 1.17\\
+\quad + CUDA graph (library) & 0.99\\
+\midrule
+IFTA iteration & 0.84\\
+\bottomrule
+\end{tabular}}
+\end{column}
+\end{columns}
+\end{frame}
+%% SAY
+Three implementation measures bring the time per iteration from three point seven milliseconds for a straightforward implementation down to just under one millisecond. They change the speed, not the mathematics. First, compute only the window. The window covers about one percent of the image plane, so a full two-dimensional transform is wasteful. The transform factorizes into a part along y and a part along x: multiply by just the sixty five needed rows of the transform matrix along y, then do a one-dimensional transform along x. That is exact, just a reordering of the same sums, and it wins up to about one hundred forty rows. The zoom grids of the ion-aware solvers use two matrix products. Second, one pass over the mirrors per iteration: forming the gradient, the Adam update, and the new field are done in a single compiled kernel that touches each mirror once, which runs at the memory bandwidth of the G P U. Third, avoid launch overhead. Computing the error field takes about twenty tiny G P U operations; issuing them one by one from Python cost more than the rest of the step, so they are recorded once as a CUDA graph and replayed with a single call. The table shows the progression. One gradient iteration now costs slightly more than one I F T A iteration, but, as we will see, far fewer are needed.
+
+%% SLIDE
+\begin{frame}{Result: the gradient method against IFTA}
+\begin{columns}[T]
+\begin{column}{0.5\textwidth}
+\textbf{Generic test}: fewest gradient iterations that match 2000 IFTA iterations ($1.67\,$s) in every window quantity.
+
+\smallskip
+{\small\begin{tabular}{@{}ccc@{}}
+\toprule
+Spots & vs IFTA $s=1.0$ & vs IFTA $s=1.3$\\
+\midrule
+1 & $N=500$, $0.51\,$s & $N=1000$, $1.01\,$s\\
+5 & $N=150$, $0.17\,$s & $N=300$, $0.33\,$s\\
+10 & $N=150$, $0.18\,$s & $N=300$, $0.33\,$s\\
+\bottomrule
+\end{tabular}}
+
+\smallskip
+{\small The fair comparison is at equal $s$: part of the old advantage was the target scale, which IFTA can use too.}
+\end{column}
+\begin{column}{0.48\textwidth}
+\textbf{But on the ion benchmark} ($s=1.3$, single runs):
+
+\smallskip
+{\small\begin{tabular}{@{}lcc@{}}
+\toprule
+$\Cmax$ & IFTA, $1.68\,$s & gradient, $0.52\,$s\\
+\midrule
+\code{1\_of\_9} & $\ee{2.5}{-6}$ & $\ee{1.1}{-6}$\\
+\code{2\_of\_9} & $\ee{3.6}{-6}$ & $\ee{4.0}{-6}$\\
+\code{3\_of\_9} & $\ee{8.4}{-6}$ & $\ee{9.9}{-6}$\\
+\code{5\_of\_9} & $\ee{2.4}{-5}$ & $\ee{1.3}{-5}$\\
+\bottomrule
+\end{tabular}}
+
+\smallskip
+Three times faster; better in two cases, slightly worse in two. The window loss does not know where the ions are.
+\end{column}
+\end{columns}
+\end{frame}
+%% SAY
+How does it compare with I F T A? On the generic test, the left table gives the smallest number of gradient iterations that matches two thousand I F T A iterations in every window quantity. Against I F T A at the historical scale of one, five hundred iterations suffice for one spot, and only one hundred fifty for five or ten spots. Against I F T A at the same scale of one point three, which is the fair comparison, it takes a thousand iterations for one spot and three hundred for five or ten. Part of the earlier advantage came from the target scale, which I F T A can use as well. Now the important part, on the right. On the Bloodstone benchmark, where the figure of merit is crosstalk at the ion sites, the gradient method with its window loss is not uniformly better than I F T A at the same scale. It is three times faster, better in two cases, and slightly worse in the other two. That is expected: the loss asks for small error everywhere in the window and has no idea where the ions are. Both baseline methods spend their effort on twenty seven thousand window pixels, while the quantity that matters, C max, depends on a few hundred pixels at the ion sites. Part four rewrites the loss accordingly.

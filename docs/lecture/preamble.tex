@@ -1,0 +1,66 @@
+% Lecture slides for "Binary DMD Holography for Low-Crosstalk Trapped-Ion Addressing".
+% Built by build_lecture.py: every frame is exactly one page (no overlays), one narration block per page.
+\documentclass[aspectratio=169,10pt]{beamer}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{amsmath,amssymb,bm}
+\usepackage{booktabs,array,multirow,tabularx}
+\usepackage{xcolor}
+\usepackage{graphicx}
+\usepackage{tikz}
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.17}
+\usetikzlibrary{positioning,arrows.meta,calc,decorations.pathreplacing}
+\graphicspath{{../figures/}}
+
+\definecolor{cAccent}{RGB}{32,82,150}
+\definecolor{cTeal}{RGB}{18,118,122}
+\definecolor{cWarn}{RGB}{185,52,52}
+\definecolor{cGood}{RGB}{34,132,66}
+\definecolor{cMirror}{RGB}{115,120,130}
+\definecolor{cHost}{RGB}{225,238,255}
+\definecolor{cGPU}{RGB}{224,247,233}
+\definecolor{cHW}{RGB}{255,240,222}
+\definecolor{cIFTA}{RGB}{200,82,38}
+\definecolor{cGrad}{RGB}{30,110,190}
+\definecolor{cUnified}{RGB}{20,145,95}
+
+\setbeamercolor{frametitle}{fg=white,bg=cAccent}
+\setbeamercolor{title}{fg=cAccent}
+\setbeamercolor{structure}{fg=cAccent}
+\setbeamercolor{normal text}{fg=black!88}
+\setbeamerfont{frametitle}{size=\large,series=\bfseries}
+\setbeamertemplate{navigation symbols}{}
+\setbeamertemplate{itemize items}[circle]
+\setbeamertemplate{enumerate items}[default]
+\setbeamertemplate{frametitle}{%
+  \nointerlineskip
+  \begin{beamercolorbox}[wd=\paperwidth,ht=2.6ex,dp=1.2ex,leftskip=1.2em]{frametitle}%
+    \usebeamerfont{frametitle}\insertframetitle
+  \end{beamercolorbox}\vspace{0.3em}}
+\newcommand{\chap}{}
+\setbeamertemplate{footline}{%
+  \hbox{\begin{beamercolorbox}[wd=\paperwidth,ht=2.2ex,dp=1ex,leftskip=1.2em,rightskip=1.2em]{}%
+    \color{black!45}\tiny Binary DMD holography for trapped-ion addressing \quad$\cdot$\quad \chap
+    \hfill Simulation results only \quad$\cdot$\quad \insertframenumber
+  \end{beamercolorbox}}}
+
+\tikzset{
+  box/.style ={draw,rounded corners=2pt,align=center,inner sep=4pt,font=\small,minimum height=8mm},
+  arr/.style ={-{Latex[length=2.3mm]},thick},
+}
+\newcommand{\code}[1]{\texttt{#1}}
+\newcommand{\ee}[2]{#1\times 10^{#2}}
+\newcommand{\Cmax}{C_{\max}}
+\newcommand{\um}{\,\mu\text{m}}
+\newcommand{\M}{\mathcal{M}}
+\newcommand{\RE}{\operatorname{Re}}
+\newcommand{\sig}{\sigma}
+\newcommand{\etaspots}{\eta_{\mathrm{spots}}}
+\newcommand{\IXmax}{\mathrm{IX}_{\max}}
+\newcommand{\keybox}[2]{\begin{beamercolorbox}[sep=0.6em,rounded=true]{}%
+  {\color{cAccent}\textbf{#1}}\par\smallskip #2\end{beamercolorbox}}
+\newcommand{\caut}[1]{{\color{cWarn}\textbf{Caution.} #1}}
+\newcommand{\intu}[1]{{\color{cTeal}\textbf{Picture.} #1}}
+\newcommand{\src}[1]{\par\vfill{\color{black!45}\tiny Source: #1}}

@@ -1,0 +1,359 @@
+%% SLIDE
+%% CHAPTER: Introduction
+\begin{frame}[plain]
+\vspace{1.2cm}
+\begin{center}
+{\color{cAccent}\LARGE\bfseries Binary DMD Holography for\\[3pt] Low-Crosstalk Trapped-Ion Addressing}\\[14pt]
+{\large Optics, algorithms, and simulated performance\\ on the measured Bloodstone wavefront}\\[22pt]
+A narrated lecture on the monograph of the same title\\[4pt]
+{\small QITI Lab, University of Waterloo \quad$\cdot$\quad December 2026}\\[18pt]
+{\color{cWarn}\small Every performance number in this lecture is a simulation result.\\ None has yet been measured on a camera or on ions.}
+\end{center}
+\end{frame}
+%% SAY
+Welcome. This lecture walks through the monograph Binary D M D Holography for Low-Crosstalk Trapped-Ion Addressing, written in the QITI lab in December 2026. The document explains how a digital micromirror device, a chip of about four million tiny mirrors, can shape a laser beam into spots on individual trapped ions, and how the pattern on that chip is computed. One point before we begin, and it applies to every number you will hear: all performance figures in this lecture come from simulation, using the measured wavefront of the Bloodstone apparatus. None of them has yet been confirmed on a camera or on ions.
+
+%% SLIDE
+\begin{frame}{The storyline of the lecture}
+\begin{enumerate}\setlength{\itemsep}{5pt}
+\item \textbf{The problem and the optics.} Why crosstalk matters; how a lens, a binary mirror array and a carrier grating together produce spots.
+\item \textbf{Binarization.} Why on/off mirrors make the problem hard; how results are measured; the IFTA baseline.
+\item \textbf{The gradient method.} An annealed relaxation, a loss function, an analytic gradient, and making it fast.
+\item \textbf{Ion-aware solvers.} A loss that knows where the ions are, free spot phases, and exact single-mirror flips.
+\item \textbf{Simulated performance and use.} Nine and twenty ions, repeatability, moving ions, faster loops, choosing a method, and what remains to be verified.
+\end{enumerate}
+\vspace{6pt}
+{\small Each step removes a limitation of the step before it.}
+\end{frame}
+%% SAY
+The lecture follows the five parts of the document. Part one sets up the physics: why we care about light leaking onto neighbouring ions, and how a lens, an array of on-off mirrors, and a grating pattern together make focused spots. Part two explains why the on-off nature of the mirrors is the real difficulty, defines exactly how results are judged, and describes the baseline algorithm, the iterative Fourier transform algorithm. Part three replaces that baseline with gradient descent on a smooth version of the problem. Part four makes the solver aware of where the ions actually are. Part five reports the simulated results, the speed, how to pick a method on the DMD server, and the limitations. The thread that connects them is simple: every step removes one specific limitation of the step before it.
+
+%% SLIDE
+\begin{frame}{What has to be achieved}
+\begin{columns}[T]
+\begin{column}{0.56\textwidth}
+\begin{itemize}\setlength{\itemsep}{4pt}
+\item Ions in a linear Paul trap: a chain with a few $\mu$m spacing.
+\item $^{171}$Yb$^+$, $369.5\,$nm $S_{1/2}\leftrightarrow P_{1/2}$: cooling, optical pumping, detection.
+\item This light is \textbf{resonant}: one scattered photon generally destroys the qubit state of that ion.
+\item If the addressed ion scatters $N_{\mathrm{ph}}$ photons and a neighbour sees a fraction $C$ of the intensity, the neighbour scatters about $C\,N_{\mathrm{ph}}$.
+\end{itemize}
+\end{column}
+\begin{column}{0.42\textwidth}
+\keybox{Figure of merit}{The \textbf{relative intensity crosstalk} $C$: intensity at a non-addressed ion divided by intensity at an addressed ion.\\[4pt] Target here: $C\le10^{-6}$.}
+\end{column}
+\end{columns}
+\end{frame}
+%% SAY
+Start with the physical goal. In a linear Paul trap the ions sit in a chain a few micrometres apart, and many operations must act on one ion, or a chosen subset, without touching the others. For ytterbium one seventy one, the three hundred sixty nine and a half nanometre transition is used for Doppler cooling, for optical pumping, which resets the state, and for detection. This light is resonant. An ion that absorbs and re-emits even a single photon generally loses its qubit state. So if the addressed ion scatters N photons during an operation, and a neighbour sees a fraction C of the addressed intensity, the neighbour scatters about C times N photons. Detection scatters many photons, so the neighbour is protected only if C is very small. This ratio C, the relative intensity crosstalk, is the central figure of merit of the whole document. The target is ten to the minus six and below.
+
+%% SLIDE
+\begin{frame}{Why $10^{-6}$, and what the number does not mean}
+\begin{itemize}\setlength{\itemsep}{6pt}
+\item Reference experiment (Motlakunta \emph{et al.}, 2024): crosstalk about $\ee{8}{-5}$ at four beam waists ($6\um$).
+  \begin{itemize}
+  \item a neighbouring qubit kept with fidelity $>99.9\,\%$ during a reset,
+  \item $>99.6\,\%$ during $11\,\mu$s of detection light.
+  \end{itemize}
+\item Lower crosstalk means higher preservation fidelity, or longer permitted exposure.
+\end{itemize}
+\vspace{6pt}
+\caut{$C$ is a ratio of \emph{intensities}. It is the right quantity for resonant scattering. For coherent operations, where a neighbour responds to the optical \emph{field} (for example a Raman pair with one beam addressed), the error scales differently and the residual phase matters. The numbers here must not be converted into gate errors without a separate analysis.}
+\end{frame}
+%% SAY
+Why ten to the minus six? The reference point is the experiment of Motlakunta and colleagues in 2024. With a measured crosstalk of about eight times ten to the minus five, at four beam waists, that is six micrometres, a neighbouring qubit was preserved with a fidelity above ninety nine point nine percent while another qubit was reset, and above ninety nine point six percent while detection light was applied for eleven microseconds. Lower crosstalk translates directly into higher preservation fidelity, or longer allowed exposure. One caution matters for the rest of the lecture. The figure of merit is a ratio of intensities. That is right whenever the effect on the neighbour is proportional to local intensity, as for resonant scattering. For coherent operations, where the neighbour responds to the optical field, for example a Raman beam pair with only one beam addressed, the error scales differently and the phase of the residual field matters. Those operations are outside the scope, and the numbers here must not be turned into gate errors without a separate analysis.
+
+%% SLIDE
+\begin{frame}{Approaches to individual addressing}
+\begin{itemize}\setlength{\itemsep}{4pt}
+\item Focused beams steered by acousto-optic deflectors; multi-channel AOMs; MEMS mirrors; guided light ($10^{-4}$ level); integrated photonics; coherent cancellation of the residual field.
+\item \textbf{Holographic}: a programmable device in a Fourier plane. One device makes any number of beams at arbitrary positions \emph{and} corrects the aberrations of the optical path.
+\end{itemize}
+\vspace{2pt}
+{\small\begin{tabular}{@{}lll@{}}
+\toprule
+Work & Device, wavelength & Result\\
+\midrule
+Zupancic \emph{et al.} 2016 & binary DMD, $532\,$nm & wavefront $\lambda/50$ RMS; profiles at $10^{-4}$\\
+Shih \emph{et al.} 2021 & DLP9500UV, $369.5\,$nm, IFTA & crosstalk $<10^{-4}$ at four waists (camera)\\
+Mahato and Islam 2025 & DLP9000XUV, double pass & $10^{-5}$ ($-50\,$dB) across the field (camera)\\
+\bottomrule
+\end{tabular}}
+\vspace{4pt}
+
+{\small This work keeps that optical layout and changes how the hologram is computed.}
+\end{frame}
+%% SAY
+There are many ways to address single ions: tightly focused beams steered by acousto-optic deflectors, multi-channel modulators with one beam per ion, micro-mechanical mirrors, guided-light systems that reach the ten to the minus four level, integrated photonics, and even coherent cancellation of the leftover light. The holographic approach puts a programmable device in a Fourier plane of the imaging system. One device then produces any number of beams at any positions, and it can correct the aberrations of the optical path at the same time, because both are encoded in the same pattern. Zupancic and colleagues demonstrated this with a binary micromirror device in 2016. Shih and colleagues brought it to trapped ions at three sixty nine point five nanometres in 2021, using an iterative Fourier transform algorithm, and measured crosstalk below ten to the minus four. Mahato and Islam added a double pass on the same chip and secondary gratings, and reached ten to the minus five on a camera. The work in this monograph keeps that optical layout and changes only how the hologram is computed.
+
+%% SLIDE
+\begin{frame}{Contribution, and the benchmark used throughout}
+\begin{columns}[T]
+\begin{column}{0.47\textwidth}
+\textbf{Four steps, in order}
+\begin{enumerate}\setlength{\itemsep}{3pt}
+\item Annealed gradient descent with an analytic gradient.
+\item An ion-site loss: suppression where the dark ions are.
+\item Optimized relative phases of the spots.
+\item Exact single-mirror flips after binarization.
+\end{enumerate}
+\smallskip
+Solvers: \code{unified\_v2}, \code{v2\_fast}, \code{v2\_deep}.
+\end{column}
+\begin{column}{0.51\textwidth}
+\keybox{The Bloodstone benchmark}{\small Nine ions, spacing $4\um$, Gaussian spots of waist $1\um$ at the ions. Measured wavefront and amplitude maps of the Bloodstone apparatus.\\[3pt]
+Cases (ions numbered 0 to 8):\\
+\code{1\_of\_9}: ion 4\quad \code{2\_of\_9}: ions 4, 6\\
+\code{3\_of\_9}: ions 3, 4, 6\quad \code{5\_of\_9}: ions 2 to 6\\[3pt]
+A twenty-ion chain is used for scaling.}
+\end{column}
+\end{columns}
+\end{frame}
+%% SAY
+The contribution comes in four steps, and the lecture follows them. First, annealed gradient descent on a smooth version of the binary pattern, with the gradient computed analytically. Second, a loss function that puts the suppression where the non-addressed ions actually are. Third, choosing the relative phases of the spots so the hologram uses the light efficiently. Fourth, single-mirror flips after binarization, evaluated exactly. The solvers that combine these are called unified v two, v two fast and v two deep in the code. Everything is tested on one fixed problem, the Bloodstone benchmark. It is a chain of nine ions spaced four micrometres apart, addressed by Gaussian spots with a one micrometre waist at the ions, using the wavefront and amplitude maps measured on the Bloodstone apparatus. There are four cases: one of nine addresses the central ion, number four; two of nine addresses ions four and six; three of nine addresses ions three, four and six; and five of nine addresses ions two through six. A twenty-ion chain is used later for scaling.
+
+%% SLIDE
+%% CHAPTER: Part I: The optical system
+\begin{frame}{The device}
+\begin{columns}[T]
+\begin{column}{0.48\textwidth}
+\begin{itemize}\setlength{\itemsep}{4pt}
+\item Texas Instruments DLP9000XUV.
+\item $2560$ columns $\times$ $1600$ rows of aluminium mirrors, pitch $p=7.56\um$.
+\item Each mirror tilts $\pm12^\circ$: \textbf{on} sends light into the optics, \textbf{off} to a beam dump.
+\item The pattern is binary: $h_j\in\{0,1\}$.
+\item Field leaving the DMD: $u_j=A_j\,h_j$.
+\end{itemize}
+\vspace{8pt}
+{\small The whole action of the device: it multiplies the incident field $A_j$ by zero or one.}
+\end{column}
+\begin{column}{0.5\textwidth}
+\begin{tikzpicture}[x=1mm,y=1mm]
+    \draw[thick] (0,0) rectangle (48,30);
+    \foreach \x in {2.5,7.0,...,45}{\foreach \y in {2.5,7.0,...,27.5}{
+      \fill[cMirror] (\x-1.1,\y-1.1) rectangle (\x+1.1,\y+1.1);}}
+    \draw[dashed,cAccent,thick] (36.8,0) -- (36.8,30);
+    \node[font=\scriptsize,cAccent,anchor=south] at (18.4,30.5){hologram, cols $0$--$1959$};
+    \node[font=\scriptsize,cGood,anchor=south] at (43,30.5){pass 2};
+    \begin{scope}[yshift=-26mm]
+    \draw[dashed,black!50] (0,15)--(38,15);
+    \draw[very thick,cGood] (3,10.5) -- (18,19.5);
+    \node[font=\scriptsize,cGood,anchor=west] at (19,20.5){ON $+12^\circ$: $h_j=1$};
+    \draw[very thick,cWarn] (3,10.5) -- (18,1.5);
+    \node[font=\scriptsize,cWarn,anchor=west] at (19,1.5){OFF $-12^\circ$: $h_j=0$};
+    \end{scope}
+\end{tikzpicture}
+\end{column}
+\end{columns}
+\end{frame}
+%% SAY
+Now the optics. The modulator is a Texas Instruments DLP nine thousand X U V: two thousand five hundred sixty columns by one thousand six hundred rows of square aluminium mirrors, with a pitch of seven point five six micrometres. Each mirror tilts by plus or minus twelve degrees. In the on state it sends light into the optical system; in the off state it sends it to a beam dump. So the pattern is an array of zeros and ones, written h. The laser arriving at mirror j has a complex amplitude A j, and the field leaving the device is simply A j times h j. That is the entire action of the device: it multiplies the incident field by zero or one. In the benchmark configuration the hologram occupies columns zero to nineteen fifty nine; the remaining columns are reserved for a second pass, which we will meet shortly.
+
+%% SLIDE
+\begin{frame}{The planes of the system}
+\begin{center}
+\begin{tikzpicture}[x=1mm,y=1mm]
+  \node[box,fill=cHW,minimum width=14mm] (fp) {FP\\(DMD)};
+  \node[box,fill=cHost,right=5mm of fp] (l1) {lens\\$f=250$};
+  \node[box,fill=cGPU,right=5mm of l1] (ip1) {IP1};
+  \node[box,fill=cHost,right=5mm of ip1] (l2) {relay\\$\times\,200/250$};
+  \node[box,fill=cGPU!60,right=5mm of l2] (ip2) {IP2};
+  \node[box,fill=cHost,right=5mm of ip2] (l3) {relay\\$\times\,44.5/600$};
+  \node[box,fill=cUnified!20,right=5mm of l3] (ip3) {IP3\\(ions)};
+  \draw[arr] (fp) -- (l1); \draw[arr] (l1) -- (ip1); \draw[arr] (ip1) -- (l2);
+  \draw[arr] (l2) -- (ip2); \draw[arr] (ip2) -- (l3); \draw[arr] (l3) -- (ip3);
+  \draw[decorate,decoration={brace,amplitude=4pt,mirror}]
+    ($(fp.south)+(0,-2)$) -- ($(ip1.south)+(0,-2)$) node[midway,below=4pt,font=\scriptsize]{hologram computation};
+  \draw[decorate,decoration={brace,amplitude=4pt,mirror}]
+    ($(ip1.south)+(8,-2)$) -- ($(ip3.south)+(0,-2)$) node[midway,below=4pt,font=\scriptsize]{magnification $m_{13}=1/16.854$};
+\end{tikzpicture}
+\end{center}
+\[
+m_{13}=\frac{200}{250}\cdot\frac{44.5}{600}=0.05933 .
+\]
+\begin{itemize}
+\item Waist $1\um$ at the ions $\;\leftrightarrow\; w_0=16.854\um$ in IP1. Spacing $4\um$ $\leftrightarrow$ $67.416\um$.
+\item All lengths in the algorithms are IP1 lengths. The relay enters only through these two numbers.
+\end{itemize}
+\end{frame}
+%% SAY
+The D M D sits in a Fourier plane of a lens with a two hundred fifty millimetre focal length. The back focal plane of that lens is the first image plane, called I P one. Two more relay stages image I P one onto the ions, the plane called I P three, with a total magnification of two hundred over two fifty, times forty four point five over six hundred, which is about zero point zero five nine, or one over sixteen point eight five. So a one micrometre waist at the ions corresponds to a waist of sixteen point eight five micrometres in I P one, and the four micrometre ion spacing becomes sixty seven point four micrometres. The hologram computation works entirely between the D M D and I P one. The relay enters only through these two numbers, and every length inside the algorithms is an I P one length.
+
+%% SLIDE
+\begin{frame}{A lens performs a Fourier transform}
+\begin{columns}[T]
+\begin{column}{0.5\textwidth}
+\[
+g(\mathbf{x})=\frac{1}{i\lambda f}\int u(\bm\xi)\,
+  e^{-\frac{2\pi i}{\lambda f}\mathbf{x}\cdot\bm\xi}\,d^2\xi
+\]
+\begin{itemize}\setlength{\itemsep}{3pt}
+\item Light leaving the DMD at angle $\bm\theta$ lands at $\mathbf{x}=f\bm\theta$.
+\item Spatial frequency $\bm\nu$ on the DMD lands at $\mathbf{x}=\lambda f\bm\nu$.
+\item $\lambda f=9.225\times10^{-8}\,\text{m}^2$.
+\end{itemize}
+\end{column}
+\begin{column}{0.48\textwidth}
+\begin{tikzpicture}[x=0.62mm,y=0.62mm]
+  \draw[thick,fill=cHW] (0,-14) rectangle (5,14);
+  \node[align=center,font=\scriptsize] at (2.5,-21){DMD ($\bm\xi$)};
+  \draw[thick,fill=cHost] (48,-16) .. controls (54,-6) and (54,6) .. (48,16) .. controls (42,6) and (42,-6) .. (48,-16);
+  \node[font=\scriptsize] at (48,-21){lens $f$};
+  \draw[thick,fill=cGPU] (91,-14) rectangle (96,14);
+  \node[align=center,font=\scriptsize] at (93.5,-21){IP1 ($\mathbf{x}$)};
+  \foreach \y in {-10,-5,0,5,10}{\draw[cAccent] (5,\y) -- (48,\y) -- (91,6);}
+  \foreach \y in {-10,-5,0,5,10}{\draw[cWarn,dashed] (5,\y) -- (48,\y) -- (91,-6);}
+\end{tikzpicture}
+\end{column}
+\end{columns}
+\vspace{6pt}
+\keybox{Discrete model}{Sample spacing in IP1: $\delta x=\lambda f/(N_c p)=4.767\um$, $\delta y=\lambda f/(N_r p)=7.627\um$; extent $12.2\,$mm. No zero padding. We write $g=\M u$ for the linear map from the DMD field to chosen IP1 points.}
+\end{frame}
+%% SAY
+Why a Fourier plane? For a field in the front focal plane of a thin lens, the field in the back focal plane is its Fourier transform, in the paraxial scalar approximation. Intuitively, all light that leaves the D M D in a common direction meets at one point of the image plane, at a distance f times the angle. A spatial frequency on the D M D lands at lambda f times that frequency. With three sixty nine nanometres and two fifty millimetres, lambda f is about nine point two times ten to the minus eight square metres. In the computer, the mirrors sample the Fourier plane, so the natural image-plane sample points are those of the discrete Fourier transform: about four point eight micrometres apart in x and seven point six in y, because the chip is not square, covering twelve point two millimetres. No zero padding is used anywhere. The document writes g equals M of u for the linear map from the D M D field to whatever image-plane points we choose.
+
+%% SLIDE
+\begin{frame}{Three sets of image-plane sample points}
+\begin{itemize}\setlength{\itemsep}{6pt}
+\item \textbf{Signal window}: a rectangle of the native grid, $2000\times500\um$, $65\times420$ points. Used by IFTA and the baseline gradient method.
+\item \textbf{Coarse zoom grid}: $128\times128$ points, spacing $4.25\um$, $\pm270\um$ around the chain. Used by the ion-aware loss.
+\item \textbf{Fine zoom grid}: $256\times256$ points, spacing $2.51\um$, $\pm320\um$. Used by the refinement and by the evaluation.
+\end{itemize}
+\vspace{6pt}
+\begin{itemize}
+\item Zoom grids are not subsets of the native grid. The same sum is evaluated at arbitrary positions: exact, and only \textbf{two matrix products}, because the kernel factorizes into a row part and a column part.
+\item The adjoint $\M^{\mathsf H}$ takes a field from the image plane back to the DMD; it gives the gradient.
+\end{itemize}
+\end{frame}
+%% SAY
+Three choices of sample points appear in the document. The signal window is a rectangle of the native grid, two millimetres by half a millimetre, sixty five by four hundred twenty points. The baseline algorithms use it. The coarse zoom grid is one hundred twenty eight by one hundred twenty eight points, four point two five micrometres apart, centred on the chain; the ion-aware loss uses it. The fine zoom grid has two hundred fifty six points on a side at two and a half micrometre spacing; the final refinement and all the reported numbers use it. The zoom grids are not subsets of the native grid. The same Fourier sum is simply evaluated at arbitrary positions. That is exact for the pixelated model, and it costs only two matrix products, because the transform kernel factorizes into a row part and a column part. The reverse map, the adjoint, carries a field from the image plane back to the mirrors; it is what gives us the gradient later.
+
+%% SLIDE
+\begin{frame}{What a focused spot requires of the DMD}
+\begin{itemize}\setlength{\itemsep}{5pt}
+\item A Gaussian spot of waist $w_0$ in IP1 is the transform of a Gaussian on the DMD of radius
+\[ \rho_0=\frac{\lambda f}{\pi w_0}=1.74\,\text{mm}\quad(\approx230\ \text{mirror pitches}). \]
+\item The illuminated chip is much larger ($14.8\times12.1\,$mm). Two consequences:
+\end{itemize}
+\begin{enumerate}\setlength{\itemsep}{4pt}
+\item The hologram must \textbf{shape the amplitude}: only $0.5$--$2\,\%$ of the illuminated mirrors end up on, and a few tenths of a per cent of the incident power reaches the spots. This is geometry, not a flaw of any algorithm.
+\item A spot displaced by $\mathbf d$ is a linear phase across the DMD. Several spots:
+\[ T(\bm\xi)\propto e^{-|\bm\xi|^2/\rho_0^2}\sum_{k=1}^{M}e^{i\varphi_k}\,e^{\frac{2\pi i}{\lambda f}\mathbf d_k\cdot\bm\xi} . \]
+The peak of this interference pattern depends strongly on the spot phases $\varphi_k$.
+\end{enumerate}
+\end{frame}
+%% SAY
+What does a focused spot ask of the mirrors? A Gaussian spot in I P one is the Fourier transform of a Gaussian on the D M D, with a radius of lambda f over pi times the waist. For our waist that is one point seven four millimetres, about two hundred thirty mirror pitches. But the illuminated part of the chip is much larger, almost fifteen by twelve millimetres. Two consequences follow, and both come back later. First, the hologram has to shape the amplitude: it must attenuate the beam everywhere outside a region a few millimetres across. Only half a percent to two percent of the illuminated mirrors are on in the final patterns, and only a few tenths of a percent of the incident power reaches the spots. That low efficiency is a property of the geometry and of amplitude modulation, not a flaw of any algorithm. Second, a spot displaced in the image plane is a linear phase ramp across the D M D. Several spots give a sum of such ramps, an interference pattern whose peak value depends strongly on the relative phases of the spots. Part four exploits exactly that.
+
+%% SLIDE
+%% CHAPTER: Part I: Encoding with on/off mirrors
+\begin{frame}{Encoding amplitude and phase with a carrier grating}
+\begin{itemize}\setlength{\itemsep}{3pt}
+\item Lee and Brown--Lohmann holograms: a grating shifted sideways shifts the \emph{phase} of its first order; thinner lines lower its \emph{amplitude}.
+\item Grey-scale Lee hologram for amplitude $a\in[0,1]$ and phase $\psi$, carrier phase $\kappa$:
+\[ h^{\mathrm{id}}=\tfrac a2\big[1+\cos(\kappa-\psi)\big]=\tfrac a2+\tfrac a4 e^{i(\kappa-\psi)}+\tfrac a4 e^{-i(\kappa-\psi)} . \]
+\item Carrier period $4p$ along the diagonal: first orders at $|\mathbf x_0|=\lambda f/(4p)=3.05\,$mm, away from the array axes where the grid's own orders lie.
+\item What to encode, given the target $T_j$ and the illumination $A_j=|A_j|e^{i\phi_j}$:
+\[ a_j=\frac{|T_j|/|A_j|}{\max_k |T_k|/|A_k|},\qquad \psi_j=\arg T_j-\phi_j . \]
+\end{itemize}
+\caut{The normalization maps the largest $|T|/|A|$ to $a=1$. A target with one high peak in the Fourier plane wastes most of the light.}
+\end{frame}
+%% SAY
+The target is complex-valued, and the incident field carries phase errors, but the D M D can only switch mirrors on and off. How can a binary mask impose a prescribed amplitude and phase? The answer goes back to Brown and Lohmann, and to Lee's binary holograms. A periodic grating diffracts light into discrete orders. Shifting the grating sideways by a fraction of its period shifts the phase of the first-order beam by the same fraction of two pi, and thinning its lines reduces the amplitude. So a grating whose position and line width vary slowly across the aperture produces, in its first order, a beam with any phase and amplitude we like. The other orders are blocked. Written out, the grey-scale Lee hologram is a over two times one plus the cosine of the carrier phase minus psi; that is a zeroth order and two first orders, each carrying a quarter of a. The software uses a period of four mirrors along the diagonal, which puts the first orders about three millimetres from the axis, away from the strong orders of the mirror grid itself. The amplitude to encode is the target divided by the illumination, normalized so the largest value is one, and the phase is the target phase minus the measured aberration. One caution: this normalization sets the efficiency. If the Fourier-plane target has one tall peak, everything else gets scaled down, and most of the light is wasted.
+
+%% SLIDE
+\begin{frame}{Binary gratings carry more light: the factor $4/\pi$}
+\begin{columns}[T]
+\begin{column}{0.5\textwidth}
+\begin{itemize}\setlength{\itemsep}{4pt}
+\item Binary grating with duty cycle $d$: first-order coefficient $c_1=\sin(\pi d)/\pi$, at most $1/\pi\approx0.318$.
+\item The grey-scale grating reaches at most $1/4$.
+\item Binary can deliver $4/\pi\approx1.273$ times the amplitude, $1.62$ times the power.
+\item \textbf{Target scale} $s$: aim for $P=s\,P^{\mathrm{id}}$. Reachable everywhere while $s\,a\le4/\pi$.
+\item Defaults: $s=1.0$ for IFTA in the server; $s=1.3$ for the gradient solvers; $s=1.5$ helps for ten or more spots.
+\end{itemize}
+\end{column}
+\begin{column}{0.48\textwidth}
+\begin{tikzpicture}
+\begin{axis}[width=\textwidth,height=5.2cm,xmin=0,xmax=1,ymin=0,ymax=0.42,
+  xlabel={duty cycle $d$ (or grey amplitude $a$)},ylabel={first-order amplitude},
+  legend pos=north west,legend style={font=\tiny,draw=none,fill=white,fill opacity=0.85},samples=100,
+  grid=major,grid style={black!12},tick label style={font=\scriptsize},label style={font=\scriptsize}]
+  \addplot[cGrad,very thick,domain=0:1] {sin(deg(pi*x))/pi};
+  \addlegendentry{binary: $\sin(\pi d)/\pi$}
+  \addplot[cIFTA,thick,dashed,domain=0:1] {0.25*x};
+  \addlegendentry{grey-scale: $a/4$}
+\end{axis}
+\end{tikzpicture}
+\end{column}
+\end{columns}
+\end{frame}
+%% SAY
+The D M D cannot show the grey-scale hologram, but here is a pleasant surprise. A binary grating that is on for a fraction d of each period has a first-order coefficient of sine of pi d over pi, which reaches one over pi, about zero point three two, at fifty percent duty cycle. The grey-scale grating reaches only one quarter. So a binary grating can put four over pi, about one point two seven times more amplitude, or one point six two times more power, into the first order. The plot shows the two curves: the binary one exceeds the grey-scale maximum over a wide range of duty cycles. Because of this headroom, all iterative methods accept a target scale s, and aim for s times the ideal field. A local amplitude is reachable as long as s times a stays below four over pi. Since a is close to one only near the maximum, values slightly above that still work, with a small distortion that the optimizer spreads out. The defaults are s equals one for I F T A in the server, the historical setting, one point three for the gradient solvers, and one point five is better for ten or more spots.
+
+%% SLIDE
+\begin{frame}{The two direct methods: \code{simple} and \code{random}}
+\begin{itemize}\setlength{\itemsep}{6pt}
+\item Both are fast (about $15\,$ms) and serve as starting points and references.
+\item \textbf{\code{simple}}: threshold $h^{\mathrm{id}}$ at $0.5$. Regions with $a<0.5$ stay dark; the amplitude is distorted. Crosstalk $\ee{7}{-3}$ to order one. Alignment only.
+\item \textbf{\code{random}} (after Zupancic \emph{et al.}): a pulse-width grating with smoothed edges gives $G_j\in[0,1]$; each mirror is on with probability $G_j$, independently.
+  \begin{itemize}
+  \item The \emph{mean} pattern encodes the amplitude linearly and already uses the full binary headroom.
+  \item \code{1\_of\_9}: $0.341\,\%$ of the incident power in the spot, against $0.212\,\%$ for IFTA at $s=1$; $0.341/0.212=1.61\approx(4/\pi)^2$.
+  \item The price of randomness: a noise floor (next part).
+  \end{itemize}
+\end{itemize}
+\end{frame}
+%% SAY
+Two methods turn the grey-scale hologram into a binary one without any iteration. Both take about fifteen milliseconds. The method called simple thresholds the grey pattern at one half. Regions with amplitude below one half never cross the threshold and stay dark, and elsewhere the duty cycle depends nonlinearly on the amplitude, so the profile is distorted. Its crosstalk on the benchmark ranges from seven times ten to the minus three up to order one; it is for alignment only. The method called random follows Zupancic and colleagues. It builds a pulse-width grating with smoothed edges, giving each mirror a value between zero and one, and then switches each mirror on with that probability, independently. The average pattern encodes the amplitude linearly and already uses the full binary headroom. On one of nine it delivers zero point three four percent of the incident power to the spot, compared with zero point two one percent for I F T A at s equals one; the ratio, one point six one, is exactly four over pi squared. The price of the randomness is a noise floor, which we quantify in the next part.
+
+%% SLIDE
+\begin{frame}{The measured wavefront and the double-pass layout}
+\begin{columns}[T]
+\begin{column}{0.52\textwidth}
+\textbf{Aberration and amplitude maps}
+\begin{itemize}\setlength{\itemsep}{3pt}
+\item Two small grating patches: a fixed reference and one scanned across the aperture. Their first orders interfere; the fringe phase gives the path phase at that position.
+\item Amplitude from the power of a single scanned patch.
+\item Shih \emph{et al.}: residual error $0.05\,\lambda$ RMS after correction.
+\end{itemize}
+\end{column}
+\begin{column}{0.46\textwidth}
+\begin{tikzpicture}[x=0.74mm,y=0.74mm]
+  \draw[thick,fill=cHW!50] (0,0) rectangle (86,40);
+  \fill[cAccent!12] (0,0) rectangle (60,40);
+  \draw[dashed,cAccent,thick] (60,0) -- (60,40);
+  \node[font=\scriptsize\bfseries,cAccent] at (30,35){Pass 1: Fourier plane};
+  \node[font=\tiny,cAccent] at (30,30.5){cols $0$--$1959$};
+  \draw[cAccent,thin] (30,15.5) circle (11);
+  \node[font=\tiny,cAccent,align=center] at (30,15.5){illuminated\\beam $A$};
+  \fill[black!10] (60,0) rectangle (64.5,40);
+  \fill[cGood!12] (64.5,0) rectangle (86,40);
+  \node[font=\scriptsize\bfseries,cGood,align=center] at (75.25,34){Pass 2\\IP1};
+  \fill[cGood!45,draw=cGood,thick] (75.25,18) circle (4.8);
+  \node[font=\tiny,cGood,align=center] at (75.25,7){aperture\\cols $2060$--$2559$};
+\end{tikzpicture}
+
+\textbf{Double pass} (Mahato and Islam)
+\begin{itemize}\setlength{\itemsep}{3pt}
+\item The first order is imaged back onto a small region of the same chip, in an image plane: a programmable aperture that removes the far wings.
+\item For the hologram those mirrors are not available: $1600\times1960=3{,}136{,}000$ remain.
+\end{itemize}
+\end{column}
+\end{columns}
+\end{frame}
+%% SAY
+One practical ingredient is still missing: where the phase map and the amplitude map come from. They are measured, not modelled. The method shows two small grating patches on the D M D: a fixed reference patch, and a second patch that is scanned across the aperture. Their first-order beams interfere in the image plane, and the phase of the fringes gives the optical phase difference between the two patch positions. Scanning builds up the phase map of the whole path. The amplitude map comes from the power diffracted by a single scanned patch. Shih and colleagues reported a residual wavefront error of five hundredths of a wavelength after correction. The layout of Mahato and Islam uses the same chip twice. The large part lies in the Fourier plane and shows the hologram. The first-order beam is then imaged back onto a small region of the chip that lies in an image plane, where a disc of on mirrors acts as a programmable aperture and removes the far wings of the pattern. For the hologram computation, the consequence is simply that those mirrors are not available. The benchmarks optimize the remaining sixteen hundred by nineteen sixty, a bit over three million mirrors.
+
+%% SLIDE
+\begin{frame}{Server and benchmarks do not use identical inputs}
+\begin{itemize}\setlength{\itemsep}{6pt}
+\item \textbf{Benchmarks:} measured amplitude map, $A=0$ on columns $1960$--$2559$, phase $\phi=-(\phi^{(0)}+\phi^{(1)})$ as in the data files.
+\item \textbf{DMD server (at the time of writing):} \emph{unit} amplitude; its own sign convention for the phase maps; the double-pass phase $-\Phi_0-\Phi_1+\Phi_2$ on a $1600\times1960$ Fourier-plane model.
+\item The algorithms are the same. The numbers in Part V are those of the benchmark inputs, except where a section says it used the server model.
+\end{itemize}
+\vspace{8pt}
+\caut{With unit amplitude the server's patterns do not compensate the beam profile. This affects spot shape and crosstalk on the bench. Using the measured amplitude in the server is an open item.}
+\end{frame}
+%% SAY
+A caution that matters when you use the lab software. The benchmark scripts use the measured amplitude map, zero illumination on the columns reserved for the second pass, and the sign convention of the data files. The D M D server, at the time of writing, builds the incident field with unit amplitude and its own sign convention for the phase maps, and since mid December it always computes the double-pass frame on a sixteen hundred by nineteen sixty Fourier-plane model. The algorithms are the same, but the inputs are not, and the numbers in part five are those of the benchmark inputs unless a section says otherwise. With unit amplitude, the server's patterns do not compensate the beam profile, which affects the spot shape and the crosstalk on the bench. Using the measured amplitude in the server is listed as an open item.

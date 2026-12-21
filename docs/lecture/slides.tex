@@ -1,0 +1,1345 @@
+% Lecture slides for "Binary DMD Holography for Low-Crosstalk Trapped-Ion Addressing".
+% Built by build_lecture.py: every frame is exactly one page (no overlays), one narration block per page.
+\documentclass[aspectratio=169,10pt]{beamer}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{amsmath,amssymb,bm}
+\usepackage{booktabs,array,multirow,tabularx}
+\usepackage{xcolor}
+\usepackage{graphicx}
+\usepackage{tikz}
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.17}
+\usetikzlibrary{positioning,arrows.meta,calc,decorations.pathreplacing}
+\graphicspath{{../figures/}}
+
+\definecolor{cAccent}{RGB}{32,82,150}
+\definecolor{cTeal}{RGB}{18,118,122}
+\definecolor{cWarn}{RGB}{185,52,52}
+\definecolor{cGood}{RGB}{34,132,66}
+\definecolor{cMirror}{RGB}{115,120,130}
+\definecolor{cHost}{RGB}{225,238,255}
+\definecolor{cGPU}{RGB}{224,247,233}
+\definecolor{cHW}{RGB}{255,240,222}
+\definecolor{cIFTA}{RGB}{200,82,38}
+\definecolor{cGrad}{RGB}{30,110,190}
+\definecolor{cUnified}{RGB}{20,145,95}
+
+\setbeamercolor{frametitle}{fg=white,bg=cAccent}
+\setbeamercolor{title}{fg=cAccent}
+\setbeamercolor{structure}{fg=cAccent}
+\setbeamercolor{normal text}{fg=black!88}
+\setbeamerfont{frametitle}{size=\large,series=\bfseries}
+\setbeamertemplate{navigation symbols}{}
+\setbeamertemplate{itemize items}[circle]
+\setbeamertemplate{enumerate items}[default]
+\setbeamertemplate{frametitle}{%
+  \nointerlineskip
+  \begin{beamercolorbox}[wd=\paperwidth,ht=2.6ex,dp=1.2ex,leftskip=1.2em]{frametitle}%
+    \usebeamerfont{frametitle}\insertframetitle
+  \end{beamercolorbox}\vspace{0.3em}}
+\newcommand{\chap}{}
+\setbeamertemplate{footline}{%
+  \hbox{\begin{beamercolorbox}[wd=\paperwidth,ht=2.2ex,dp=1ex,leftskip=1.2em,rightskip=1.2em]{}%
+    \color{black!45}\tiny Binary DMD holography for trapped-ion addressing \quad$\cdot$\quad \chap
+    \hfill Simulation results only \quad$\cdot$\quad \insertframenumber
+  \end{beamercolorbox}}}
+
+\tikzset{
+  box/.style ={draw,rounded corners=2pt,align=center,inner sep=4pt,font=\small,minimum height=8mm},
+  arr/.style ={-{Latex[length=2.3mm]},thick},
+}
+\newcommand{\code}[1]{\texttt{#1}}
+\newcommand{\ee}[2]{#1\times 10^{#2}}
+\newcommand{\Cmax}{C_{\max}}
+\newcommand{\um}{\,\mu\text{m}}
+\newcommand{\M}{\mathcal{M}}
+\newcommand{\RE}{\operatorname{Re}}
+\newcommand{\sig}{\sigma}
+\newcommand{\etaspots}{\eta_{\mathrm{spots}}}
+\newcommand{\IXmax}{\mathrm{IX}_{\max}}
+\newcommand{\keybox}[2]{\begin{beamercolorbox}[sep=0.6em,rounded=true]{}%
+  {\color{cAccent}\textbf{#1}}\par\smallskip #2\end{beamercolorbox}}
+\newcommand{\caut}[1]{{\color{cWarn}\textbf{Caution.} #1}}
+\newcommand{\intu}[1]{{\color{cTeal}\textbf{Picture.} #1}}
+\newcommand{\src}[1]{\par\vfill{\color{black!45}\tiny Source: #1}}
+
+\begin{document}
+\renewcommand{\chap}{Introduction}
+\begin{frame}[plain]
+\vspace{1.2cm}
+\begin{center}
+{\color{cAccent}\LARGE\bfseries Binary DMD Holography for\\[3pt] Low-Crosstalk Trapped-Ion Addressing}\\[14pt]
+{\large Optics, algorithms, and simulated performance\\ on the measured Bloodstone wavefront}\\[22pt]
+A narrated lecture on the monograph of the same title\\[4pt]
+{\small QITI Lab, University of Waterloo \quad$\cdot$\quad December 2026}\\[18pt]
+{\color{cWarn}\small Every performance number in this lecture is a simulation result.\\ None has yet been measured on a camera or on ions.}
+\end{center}
+\end{frame}
+
+\renewcommand{\chap}{Introduction}
+\begin{frame}{The storyline of the lecture}
+\begin{enumerate}\setlength{\itemsep}{5pt}
+\item \textbf{The problem and the optics.} Why crosstalk matters; how a lens, a binary mirror array and a carrier grating together produce spots.
+\item \textbf{Binarization.} Why on/off mirrors make the problem hard; how results are measured; the IFTA baseline.
+\item \textbf{The gradient method.} An annealed relaxation, a loss function, an analytic gradient, and making it fast.
+\item \textbf{Ion-aware solvers.} A loss that knows where the ions are, free spot phases, and exact single-mirror flips.
+\item \textbf{Simulated performance and use.} Nine and twenty ions, repeatability, moving ions, faster loops, choosing a method, and what remains to be verified.
+\end{enumerate}
+\vspace{6pt}
+{\small Each step removes a limitation of the step before it.}
+\end{frame}
+
+\renewcommand{\chap}{Introduction}
+\begin{frame}{What has to be achieved}
+\begin{columns}[T]
+\begin{column}{0.56\textwidth}
+\begin{itemize}\setlength{\itemsep}{4pt}
+\item Ions in a linear Paul trap: a chain with a few $\mu$m spacing.
+\item $^{171}$Yb$^+$, $369.5\,$nm $S_{1/2}\leftrightarrow P_{1/2}$: cooling, optical pumping, detection.
+\item This light is \textbf{resonant}: one scattered photon generally destroys the qubit state of that ion.
+\item If the addressed ion scatters $N_{\mathrm{ph}}$ photons and a neighbour sees a fraction $C$ of the intensity, the neighbour scatters about $C\,N_{\mathrm{ph}}$.
+\end{itemize}
+\end{column}
+\begin{column}{0.42\textwidth}
+\keybox{Figure of merit}{The \textbf{relative intensity crosstalk} $C$: intensity at a non-addressed ion divided by intensity at an addressed ion.\\[4pt] Target here: $C\le10^{-6}$.}
+\end{column}
+\end{columns}
+\end{frame}
+
+\renewcommand{\chap}{Introduction}
+\begin{frame}{Why $10^{-6}$, and what the number does not mean}
+\begin{itemize}\setlength{\itemsep}{6pt}
+\item Reference experiment (Motlakunta \emph{et al.}, 2024): crosstalk about $\ee{8}{-5}$ at four beam waists ($6\um$).
+  \begin{itemize}
+  \item a neighbouring qubit kept with fidelity $>99.9\,\%$ during a reset,
+  \item $>99.6\,\%$ during $11\,\mu$s of detection light.
+  \end{itemize}
+\item Lower crosstalk means higher preservation fidelity, or longer permitted exposure.
+\end{itemize}
+\vspace{6pt}
+\caut{$C$ is a ratio of \emph{intensities}. It is the right quantity for resonant scattering. For coherent operations, where a neighbour responds to the optical \emph{field} (for example a Raman pair with one beam addressed), the error scales differently and the residual phase matters. The numbers here must not be converted into gate errors without a separate analysis.}
+\end{frame}
+
+\renewcommand{\chap}{Introduction}
+\begin{frame}{Approaches to individual addressing}
+\begin{itemize}\setlength{\itemsep}{4pt}
+\item Focused beams steered by acousto-optic deflectors; multi-channel AOMs; MEMS mirrors; guided light ($10^{-4}$ level); integrated photonics; coherent cancellation of the residual field.
+\item \textbf{Holographic}: a programmable device in a Fourier plane. One device makes any number of beams at arbitrary positions \emph{and} corrects the aberrations of the optical path.
+\end{itemize}
+\vspace{2pt}
+{\small\begin{tabular}{@{}lll@{}}
+\toprule
+Work & Device, wavelength & Result\\
+\midrule
+Zupancic \emph{et al.} 2016 & binary DMD, $532\,$nm & wavefront $\lambda/50$ RMS; profiles at $10^{-4}$\\
+Shih \emph{et al.} 2021 & DLP9500UV, $369.5\,$nm, IFTA & crosstalk $<10^{-4}$ at four waists (camera)\\
+Mahato and Islam 2025 & DLP9000XUV, double pass & $10^{-5}$ ($-50\,$dB) across the field (camera)\\
+\bottomrule
+\end{tabular}}
+\vspace{4pt}
+
+{\small This work keeps that optical layout and changes how the hologram is computed.}
+\end{frame}
+
+\renewcommand{\chap}{Introduction}
+\begin{frame}{Contribution, and the benchmark used throughout}
+\begin{columns}[T]
+\begin{column}{0.47\textwidth}
+\textbf{Four steps, in order}
+\begin{enumerate}\setlength{\itemsep}{3pt}
+\item Annealed gradient descent with an analytic gradient.
+\item An ion-site loss: suppression where the dark ions are.
+\item Optimized relative phases of the spots.
+\item Exact single-mirror flips after binarization.
+\end{enumerate}
+\smallskip
+Solvers: \code{unified\_v2}, \code{v2\_fast}, \code{v2\_deep}.
+\end{column}
+\begin{column}{0.51\textwidth}
+\keybox{The Bloodstone benchmark}{\small Nine ions, spacing $4\um$, Gaussian spots of waist $1\um$ at the ions. Measured wavefront and amplitude maps of the Bloodstone apparatus.\\[3pt]
+Cases (ions numbered 0 to 8):\\
+\code{1\_of\_9}: ion 4\quad \code{2\_of\_9}: ions 4, 6\\
+\code{3\_of\_9}: ions 3, 4, 6\quad \code{5\_of\_9}: ions 2 to 6\\[3pt]
+A twenty-ion chain is used for scaling.}
+\end{column}
+\end{columns}
+\end{frame}
+
+\renewcommand{\chap}{Part I: The optical system}
+\begin{frame}{The device}
+\begin{columns}[T]
+\begin{column}{0.48\textwidth}
+\begin{itemize}\setlength{\itemsep}{4pt}
+\item Texas Instruments DLP9000XUV.
+\item $2560$ columns $\times$ $1600$ rows of aluminium mirrors, pitch $p=7.56\um$.
+\item Each mirror tilts $\pm12^\circ$: \textbf{on} sends light into the optics, \textbf{off} to a beam dump.
+\item The pattern is binary: $h_j\in\{0,1\}$.
+\item Field leaving the DMD: $u_j=A_j\,h_j$.
+\end{itemize}
+\vspace{8pt}
+{\small The whole action of the device: it multiplies the incident field $A_j$ by zero or one.}
+\end{column}
+\begin{column}{0.5\textwidth}
+\begin{tikzpicture}[x=1mm,y=1mm]
+    \draw[thick] (0,0) rectangle (48,30);
+    \foreach \x in {2.5,7.0,...,45}{\foreach \y in {2.5,7.0,...,27.5}{
+      \fill[cMirror] (\x-1.1,\y-1.1) rectangle (\x+1.1,\y+1.1);}}
+    \draw[dashed,cAccent,thick] (36.8,0) -- (36.8,30);
+    \node[font=\scriptsize,cAccent,anchor=south] at (18.4,30.5){hologram, cols $0$--$1959$};
+    \node[font=\scriptsize,cGood,anchor=south] at (43,30.5){pass 2};
+    \begin{scope}[yshift=-26mm]
+    \draw[dashed,black!50] (0,15)--(38,15);
+    \draw[very thick,cGood] (3,10.5) -- (18,19.5);
+    \node[font=\scriptsize,cGood,anchor=west] at (19,20.5){ON $+12^\circ$: $h_j=1$};
+    \draw[very thick,cWarn] (3,10.5) -- (18,1.5);
+    \node[font=\scriptsize,cWarn,anchor=west] at (19,1.5){OFF $-12^\circ$: $h_j=0$};
+    \end{scope}
+\end{tikzpicture}
+\end{column}
+\end{columns}
+\end{frame}
+
+\renewcommand{\chap}{Part I: The optical system}
+\begin{frame}{The planes of the system}
+\begin{center}
+\begin{tikzpicture}[x=1mm,y=1mm]
+  \node[box,fill=cHW,minimum width=14mm] (fp) {FP\\(DMD)};
+  \node[box,fill=cHost,right=5mm of fp] (l1) {lens\\$f=250$};
+  \node[box,fill=cGPU,right=5mm of l1] (ip1) {IP1};
+  \node[box,fill=cHost,right=5mm of ip1] (l2) {relay\\$\times\,200/250$};
+  \node[box,fill=cGPU!60,right=5mm of l2] (ip2) {IP2};
+  \node[box,fill=cHost,right=5mm of ip2] (l3) {relay\\$\times\,44.5/600$};
+  \node[box,fill=cUnified!20,right=5mm of l3] (ip3) {IP3\\(ions)};
+  \draw[arr] (fp) -- (l1); \draw[arr] (l1) -- (ip1); \draw[arr] (ip1) -- (l2);
+  \draw[arr] (l2) -- (ip2); \draw[arr] (ip2) -- (l3); \draw[arr] (l3) -- (ip3);
+  \draw[decorate,decoration={brace,amplitude=4pt,mirror}]
+    ($(fp.south)+(0,-2)$) -- ($(ip1.south)+(0,-2)$) node[midway,below=4pt,font=\scriptsize]{hologram computation};
+  \draw[decorate,decoration={brace,amplitude=4pt,mirror}]
+    ($(ip1.south)+(8,-2)$) -- ($(ip3.south)+(0,-2)$) node[midway,below=4pt,font=\scriptsize]{magnification $m_{13}=1/16.854$};
+\end{tikzpicture}
+\end{center}
+\[
+m_{13}=\frac{200}{250}\cdot\frac{44.5}{600}=0.05933 .
+\]
+\begin{itemize}
+\item Waist $1\um$ at the ions $\;\leftrightarrow\; w_0=16.854\um$ in IP1. Spacing $4\um$ $\leftrightarrow$ $67.416\um$.
+\item All lengths in the algorithms are IP1 lengths. The relay enters only through these two numbers.
+\end{itemize}
+\end{frame}
+
+\renewcommand{\chap}{Part I: The optical system}
+\begin{frame}{A lens performs a Fourier transform}
+\begin{columns}[T]
+\begin{column}{0.5\textwidth}
+\[
+g(\mathbf{x})=\frac{1}{i\lambda f}\int u(\bm\xi)\,
+  e^{-\frac{2\pi i}{\lambda f}\mathbf{x}\cdot\bm\xi}\,d^2\xi
+\]
+\begin{itemize}\setlength{\itemsep}{3pt}
+\item Light leaving the DMD at angle $\bm\theta$ lands at $\mathbf{x}=f\bm\theta$.
+\item Spatial frequency $\bm\nu$ on the DMD lands at $\mathbf{x}=\lambda f\bm\nu$.
+\item $\lambda f=9.225\times10^{-8}\,\text{m}^2$.
+\end{itemize}
+\end{column}
+\begin{column}{0.48\textwidth}
+\begin{tikzpicture}[x=0.62mm,y=0.62mm]
+  \draw[thick,fill=cHW] (0,-14) rectangle (5,14);
+  \node[align=center,font=\scriptsize] at (2.5,-21){DMD ($\bm\xi$)};
+  \draw[thick,fill=cHost] (48,-16) .. controls (54,-6) and (54,6) .. (48,16) .. controls (42,6) and (42,-6) .. (48,-16);
+  \node[font=\scriptsize] at (48,-21){lens $f$};
+  \draw[thick,fill=cGPU] (91,-14) rectangle (96,14);
+  \node[align=center,font=\scriptsize] at (93.5,-21){IP1 ($\mathbf{x}$)};
+  \foreach \y in {-10,-5,0,5,10}{\draw[cAccent] (5,\y) -- (48,\y) -- (91,6);}
+  \foreach \y in {-10,-5,0,5,10}{\draw[cWarn,dashed] (5,\y) -- (48,\y) -- (91,-6);}
+\end{tikzpicture}
+\end{column}
+\end{columns}
+\vspace{6pt}
+\keybox{Discrete model}{Sample spacing in IP1: $\delta x=\lambda f/(N_c p)=4.767\um$, $\delta y=\lambda f/(N_r p)=7.627\um$; extent $12.2\,$mm. No zero padding. We write $g=\M u$ for the linear map from the DMD field to chosen IP1 points.}
+\end{frame}
+
+\renewcommand{\chap}{Part I: The optical system}
+\begin{frame}{Three sets of image-plane sample points}
+\begin{itemize}\setlength{\itemsep}{6pt}
+\item \textbf{Signal window}: a rectangle of the native grid, $2000\times500\um$, $65\times420$ points. Used by IFTA and the baseline gradient method.
+\item \textbf{Coarse zoom grid}: $128\times128$ points, spacing $4.25\um$, $\pm270\um$ around the chain. Used by the ion-aware loss.
+\item \textbf{Fine zoom grid}: $256\times256$ points, spacing $2.51\um$, $\pm320\um$. Used by the refinement and by the evaluation.
+\end{itemize}
+\vspace{6pt}
+\begin{itemize}
+\item Zoom grids are not subsets of the native grid. The same sum is evaluated at arbitrary positions: exact, and only \textbf{two matrix products}, because the kernel factorizes into a row part and a column part.
+\item The adjoint $\M^{\mathsf H}$ takes a field from the image plane back to the DMD; it gives the gradient.
+\end{itemize}
+\end{frame}
+
+\renewcommand{\chap}{Part I: The optical system}
+\begin{frame}{What a focused spot requires of the DMD}
+\begin{itemize}\setlength{\itemsep}{5pt}
+\item A Gaussian spot of waist $w_0$ in IP1 is the transform of a Gaussian on the DMD of radius
+\[ \rho_0=\frac{\lambda f}{\pi w_0}=1.74\,\text{mm}\quad(\approx230\ \text{mirror pitches}). \]
+\item The illuminated chip is much larger ($14.8\times12.1\,$mm). Two consequences:
+\end{itemize}
+\begin{enumerate}\setlength{\itemsep}{4pt}
+\item The hologram must \textbf{shape the amplitude}: only $0.5$--$2\,\%$ of the illuminated mirrors end up on, and a few tenths of a per cent of the incident power reaches the spots. This is geometry, not a flaw of any algorithm.
+\item A spot displaced by $\mathbf d$ is a linear phase across the DMD. Several spots:
+\[ T(\bm\xi)\propto e^{-|\bm\xi|^2/\rho_0^2}\sum_{k=1}^{M}e^{i\varphi_k}\,e^{\frac{2\pi i}{\lambda f}\mathbf d_k\cdot\bm\xi} . \]
+The peak of this interference pattern depends strongly on the spot phases $\varphi_k$.
+\end{enumerate}
+\end{frame}
+
+\renewcommand{\chap}{Part I: Encoding with on/off mirrors}
+\begin{frame}{Encoding amplitude and phase with a carrier grating}
+\begin{itemize}\setlength{\itemsep}{3pt}
+\item Lee and Brown--Lohmann holograms: a grating shifted sideways shifts the \emph{phase} of its first order; thinner lines lower its \emph{amplitude}.
+\item Grey-scale Lee hologram for amplitude $a\in[0,1]$ and phase $\psi$, carrier phase $\kappa$:
+\[ h^{\mathrm{id}}=\tfrac a2\big[1+\cos(\kappa-\psi)\big]=\tfrac a2+\tfrac a4 e^{i(\kappa-\psi)}+\tfrac a4 e^{-i(\kappa-\psi)} . \]
+\item Carrier period $4p$ along the diagonal: first orders at $|\mathbf x_0|=\lambda f/(4p)=3.05\,$mm, away from the array axes where the grid's own orders lie.
+\item What to encode, given the target $T_j$ and the illumination $A_j=|A_j|e^{i\phi_j}$:
+\[ a_j=\frac{|T_j|/|A_j|}{\max_k |T_k|/|A_k|},\qquad \psi_j=\arg T_j-\phi_j . \]
+\end{itemize}
+\caut{The normalization maps the largest $|T|/|A|$ to $a=1$. A target with one high peak in the Fourier plane wastes most of the light.}
+\end{frame}
+
+\renewcommand{\chap}{Part I: Encoding with on/off mirrors}
+\begin{frame}{Binary gratings carry more light: the factor $4/\pi$}
+\begin{columns}[T]
+\begin{column}{0.5\textwidth}
+\begin{itemize}\setlength{\itemsep}{4pt}
+\item Binary grating with duty cycle $d$: first-order coefficient $c_1=\sin(\pi d)/\pi$, at most $1/\pi\approx0.318$.
+\item The grey-scale grating reaches at most $1/4$.
+\item Binary can deliver $4/\pi\approx1.273$ times the amplitude, $1.62$ times the power.
+\item \textbf{Target scale} $s$: aim for $P=s\,P^{\mathrm{id}}$. Reachable everywhere while $s\,a\le4/\pi$.
+\item Defaults: $s=1.0$ for IFTA in the server; $s=1.3$ for the gradient solvers; $s=1.5$ helps for ten or more spots.
+\end{itemize}
+\end{column}
+\begin{column}{0.48\textwidth}
+\begin{tikzpicture}
+\begin{axis}[width=\textwidth,height=5.2cm,xmin=0,xmax=1,ymin=0,ymax=0.42,
+  xlabel={duty cycle $d$ (or grey amplitude $a$)},ylabel={first-order amplitude},
+  legend pos=north west,legend style={font=\tiny,draw=none,fill=white,fill opacity=0.85},samples=100,
+  grid=major,grid style={black!12},tick label style={font=\scriptsize},label style={font=\scriptsize}]
+  \addplot[cGrad,very thick,domain=0:1] {sin(deg(pi*x))/pi};
+  \addlegendentry{binary: $\sin(\pi d)/\pi$}
+  \addplot[cIFTA,thick,dashed,domain=0:1] {0.25*x};
+  \addlegendentry{grey-scale: $a/4$}
+\end{axis}
+\end{tikzpicture}
+\end{column}
+\end{columns}
+\end{frame}
+
+\renewcommand{\chap}{Part I: Encoding with on/off mirrors}
+\begin{frame}{The two direct methods: \code{simple} and \code{random}}
+\begin{itemize}\setlength{\itemsep}{6pt}
+\item Both are fast (about $15\,$ms) and serve as starting points and references.
+\item \textbf{\code{simple}}: threshold $h^{\mathrm{id}}$ at $0.5$. Regions with $a<0.5$ stay dark; the amplitude is distorted. Crosstalk $\ee{7}{-3}$ to order one. Alignment only.
+\item \textbf{\code{random}} (after Zupancic \emph{et al.}): a pulse-width grating with smoothed edges gives $G_j\in[0,1]$; each mirror is on with probability $G_j$, independently.
+  \begin{itemize}
+  \item The \emph{mean} pattern encodes the amplitude linearly and already uses the full binary headroom.
+  \item \code{1\_of\_9}: $0.341\,\%$ of the incident power in the spot, against $0.212\,\%$ for IFTA at $s=1$; $0.341/0.212=1.61\approx(4/\pi)^2$.
+  \item The price of randomness: a noise floor (next part).
+  \end{itemize}
+\end{itemize}
+\end{frame}
+
+\renewcommand{\chap}{Part I: Encoding with on/off mirrors}
+\begin{frame}{The measured wavefront and the double-pass layout}
+\begin{columns}[T]
+\begin{column}{0.52\textwidth}
+\textbf{Aberration and amplitude maps}
+\begin{itemize}\setlength{\itemsep}{3pt}
+\item Two small grating patches: a fixed reference and one scanned across the aperture. Their first orders interfere; the fringe phase gives the path phase at that position.
+\item Amplitude from the power of a single scanned patch.
+\item Shih \emph{et al.}: residual error $0.05\,\lambda$ RMS after correction.
+\end{itemize}
+\end{column}
+\begin{column}{0.46\textwidth}
+\begin{tikzpicture}[x=0.74mm,y=0.74mm]
+  \draw[thick,fill=cHW!50] (0,0) rectangle (86,40);
+  \fill[cAccent!12] (0,0) rectangle (60,40);
+  \draw[dashed,cAccent,thick] (60,0) -- (60,40);
+  \node[font=\scriptsize\bfseries,cAccent] at (30,35){Pass 1: Fourier plane};
+  \node[font=\tiny,cAccent] at (30,30.5){cols $0$--$1959$};
+  \draw[cAccent,thin] (30,15.5) circle (11);
+  \node[font=\tiny,cAccent,align=center] at (30,15.5){illuminated\\beam $A$};
+  \fill[black!10] (60,0) rectangle (64.5,40);
+  \fill[cGood!12] (64.5,0) rectangle (86,40);
+  \node[font=\scriptsize\bfseries,cGood,align=center] at (75.25,34){Pass 2\\IP1};
+  \fill[cGood!45,draw=cGood,thick] (75.25,18) circle (4.8);
+  \node[font=\tiny,cGood,align=center] at (75.25,7){aperture\\cols $2060$--$2559$};
+\end{tikzpicture}
+
+\textbf{Double pass} (Mahato and Islam)
+\begin{itemize}\setlength{\itemsep}{3pt}
+\item The first order is imaged back onto a small region of the same chip, in an image plane: a programmable aperture that removes the far wings.
+\item For the hologram those mirrors are not available: $1600\times1960=3{,}136{,}000$ remain.
+\end{itemize}
+\end{column}
+\end{columns}
+\end{frame}
+
+\renewcommand{\chap}{Part I: Encoding with on/off mirrors}
+\begin{frame}{Server and benchmarks do not use identical inputs}
+\begin{itemize}\setlength{\itemsep}{6pt}
+\item \textbf{Benchmarks:} measured amplitude map, $A=0$ on columns $1960$--$2559$, phase $\phi=-(\phi^{(0)}+\phi^{(1)})$ as in the data files.
+\item \textbf{DMD server (at the time of writing):} \emph{unit} amplitude; its own sign convention for the phase maps; the double-pass phase $-\Phi_0-\Phi_1+\Phi_2$ on a $1600\times1960$ Fourier-plane model.
+\item The algorithms are the same. The numbers in Part V are those of the benchmark inputs, except where a section says it used the server model.
+\end{itemize}
+\vspace{8pt}
+\caut{With unit amplitude the server's patterns do not compensate the beam profile. This affects spot shape and crosstalk on the bench. Using the measured amplitude in the server is an open item.}
+\end{frame}
+
+\renewcommand{\chap}{Part II: Why binarization is hard}
+\begin{frame}{Binarization error is unavoidable; its location is not}
+\begin{itemize}\setlength{\itemsep}{5pt}
+\item Any binary pattern is the grey-scale hologram plus an error: $h=h^{\mathrm{id}}+e$, with $e_j\in\{-h^{\mathrm{id}}_j,\,1-h^{\mathrm{id}}_j\}$. For $h^{\mathrm{id}}_j=0.3$ the error is $-0.3$ or $+0.7$.
+\item The optics are linear: $g=\M(Ah^{\mathrm{id}})+\M(Ae)$.
+\item By Parseval, the total power of the error field is fixed once the pattern is chosen, and comparable to the first order. It cannot be removed, only \textbf{moved}.
+\item Very little of the image plane matters: the spots occupy a few hundred $\mu$m of a $12\,$mm plane, and a spatial filter in IP1 blocks the rest.
+\end{itemize}
+\vspace{4pt}
+\intu{Noise shaping. A converter with only two voltage levels reproduces music because it pushes its switching error to frequencies a filter removes. A binary hologram does the same in space. Where the analogy stops: every mirror contributes to every image point, so the pattern must be found by a global optimization, not one sample at a time.}
+\end{frame}
+
+\renewcommand{\chap}{Part II: Why binarization is hard}
+\begin{frame}{The signal window and the count of unknowns}
+\begin{columns}[T]
+\begin{column}{0.5\textwidth}
+\begin{itemize}\setlength{\itemsep}{4pt}
+\item IFTA and the baseline gradient method prescribe the field in a window $W$ of $2000\times500\um$ around the first order: $65\times420$ points, $27{,}300$ complex samples.
+\item $54{,}600$ real conditions; $3{,}136{,}000$ binary unknowns: about $57$ per condition.
+\item The surplus makes low error possible, and makes the solution far from unique.
+\item The nine-ion chain fits in the window; the twenty-ion chain does not. The ion-aware solvers use a zoom grid instead.
+\end{itemize}
+\end{column}
+\begin{column}{0.48\textwidth}
+\begin{tikzpicture}[x=0.62mm,y=0.62mm]
+  \draw[thick,fill=black!3] (0,0) rectangle (104,60);
+  \node[font=\tiny,anchor=north west] at (1.5,58.5){IP1: $12.2\times12.2\,$mm};
+  \fill[black!55] (52,30) circle (1.7);
+  \node[font=\tiny,anchor=west] at (54.5,30){0th order (blocked)};
+  \draw[thick,cGood,fill=cGood!14] (14,40) rectangle (45,48);
+  \foreach \i in {-2,...,2}{\fill[cGood] (29.5+\i*2.6,44+\i*0.6) circle (0.75);}
+  \node[font=\tiny,cGood,anchor=north] at (29.5,39.5){window $W$};
+  \fill[cWarn!65] (78,16) circle (1.7);
+  \node[font=\tiny,cWarn,anchor=east] at (75,16){conjugate order};
+  \foreach \p in {(8,8),(20,18),(63,50),(88,42),(94,10),(40,11),(79,53),(11,29),(68,28),(26,53),(92,28),(50,10)}{
+    \fill[cAccent!55] \p circle (0.65);}
+  \node[font=\tiny,cAccent,anchor=west] at (3,4){noise pushed outside $W$};
+\end{tikzpicture}
+\end{column}
+\end{columns}
+\end{frame}
+
+\renewcommand{\chap}{Part II: Why binarization is hard}
+\begin{frame}{The noise floor of randomized binarization}
+\begin{itemize}\setlength{\itemsep}{5pt}
+\item \code{random} makes no attempt to move the error. Each mirror fluctuates independently around its mean, with variance $G_j(1-G_j)$.
+\item That fluctuation becomes a random-phase field spread uniformly over the image plane:
+\[ \frac{\mathbb E|\delta g|^2}{|g_{\mathrm{peak}}|^2}\;\sim\;\frac{1}{K_{\mathrm{eff}}},\qquad K_{\mathrm{eff}}\approx\text{number of mirrors contributing to the spot.} \]
+\item The numerator grows with the number of mirrors, the denominator with its square.
+\item One spot: about $1.7\times10^5$ mirrors inside $\rho_0$ $\Rightarrow$ floor near $10^{-5}$.
+\item Measured: $\ee{1.0}{-5}$ (one ion) to $\ee{2.1}{-4}$ (five ions, equal phases).
+\end{itemize}
+\vspace{4pt}
+\keybox{Consequence}{The floor is set by the optics; different random numbers do not lower it. Getting below it needs correlated errors that cancel inside the region of interest, which is what the iterative methods build.}
+\end{frame}
+
+\renewcommand{\chap}{Part II: How results are measured}
+\begin{frame}{What is measured: quantities at the ion sites}
+\begin{itemize}\setlength{\itemsep}{4pt}
+\item Every result: the final \textbf{binary} pattern, propagated in double precision, independent of the solver. Relaxed patterns are never reported.
+\item Intensity on the fine grid; $\bar I_i$ = mean over the disc of radius $w_0$ around site $i$.
+\end{itemize}
+\[
+\Cmax=\frac{\max_{i\ \text{dark}}\bar I_i}{\min_{k\ \text{addressed}}\bar I_k}\qquad
+U=\frac{\max_k\bar I_k-\min_k\bar I_k}{\operatorname{mean}_k\bar I_k}
+\]
+\begin{itemize}\setlength{\itemsep}{4pt}
+\item $\Cmax$: brightest dark ion against weakest addressed ion: conservative. A ratio of \emph{disc averages}; against the peak it would be about $2.3$ times lower.
+\item \textbf{1D centre value}: intensity along the chain at the sample nearest each dark ion centre, against the mean addressed peak. Stricter.
+\item The best solvers are also evaluated on the grid shifted by half a sample, which the optimizer never sees.
+\end{itemize}
+\end{frame}
+
+\renewcommand{\chap}{Part II: How results are measured}
+\begin{frame}{Delivered power, and why fidelity can mislead}
+\begin{itemize}\setlength{\itemsep}{4pt}
+\item $\etaspots$: power in the window pixels where the ideal intensity exceeds $1\,\%$ of its peak, divided by the \textbf{incident} power. Typically $0.1$--$0.5\,\%$.
+\item Fidelity $F=\frac{|\langle r,g\rangle|^2}{\langle r,r\rangle\langle g,g\rangle}$ and $\IXmax=\frac{\max_W|g-cr|^2}{\max_W|cr|^2}$ describe the whole window.
+\end{itemize}
+\vspace{2pt}
+\caut{Efficiency relative to \emph{reflected} power is misleading: switching off useless mirrors raises it without delivering more light. \code{1\_of\_9}, $s=1.3$: IFTA $0.119$ vs gradient $0.139$, yet $\etaspots=0.3575\,\%$ vs $0.3578\,\%$.}
+\vspace{6pt}
+
+\caut{A high fidelity does not imply low crosstalk. $F=0.999$ leaves $10^{-3}$ of the window power as error. Spread over $27{,}300$ pixels or concentrated on one ion: four orders of magnitude in $\Cmax$, no difference in $F$. The best ion-aware solvers reach the lowest $\Cmax$ with $F\approx0.98$.}
+\end{frame}
+
+\renewcommand{\chap}{Part II: How results are measured}
+\begin{frame}{Single runs, medians, and timing}
+\begin{itemize}\setlength{\itemsep}{6pt}
+\item The solvers are \textbf{deterministic}: the same inputs give the same pattern.
+\item But the outcome is \textbf{sensitive}: a perturbation of $10^{-3}$ in the initial values, or a change of floating-point precision, leads to another local optimum. At the $10^{-7}$ level $\Cmax$ varies by a factor of two to three.
+\item Two kinds of numbers, always labelled:
+  \begin{itemize}
+  \item \textbf{single run}: the one default, unperturbed solve;
+  \item \textbf{median}: over several solves with Gaussian noise of standard deviation $10^{-3}$ added to the start.
+  \end{itemize}
+\item Times: wall clock on an RTX 5060 Ti, GPU synchronized, after warm-up; one-time matrix construction excluded.
+\end{itemize}
+\vspace{6pt}
+\keybox{Rule of thumb}{A difference of less than about a factor of two between two single solves carries no information.}
+\end{frame}
+
+\renewcommand{\chap}{Part II: The IFTA baseline}
+\begin{frame}{The baseline: the iterative Fourier transform algorithm}
+\begin{columns}[T]
+\begin{column}{0.52\textwidth}
+Gerchberg--Saxton $\to$ Wyrowski $\to$ Shih \emph{et al.}: alternate between the two planes and impose what is known in each.
+\begin{itemize}\setlength{\itemsep}{2pt}
+\item DMD plane: real, between 0 and 1, finally binary.
+\item Image plane: target $P$ inside $W$; \textbf{free outside}. The freedom outside is where the error goes.
+\end{itemize}
+\medskip
+\textbf{One iteration}
+\begin{enumerate}\setlength{\itemsep}{1pt}
+\item $q=\RE(U/A)$
+\item clamp: $q\to1$ if $q>1-\tau_i$, $q\to0$ if $q<\tau_i$, with $\tau_i$ rising to $\tfrac12$
+\item $g=\mathcal F^{-1}(Aq)$ on the full array
+\item $g\to P$ inside $W$
+\item $U=\mathcal F(g)$
+\end{enumerate}
+\end{column}
+\begin{column}{0.46\textwidth}
+\intu{Alternating projections. Two sets: patterns the DMD can show, and patterns that give the right field in the window. Step from one to the nearest point of the other and back. With convex sets this would converge; the binary set is not convex, so clamping is introduced gradually, and the result depends on the schedule.}
+\end{column}
+\end{columns}
+\end{frame}
+
+\renewcommand{\chap}{Part II: The IFTA baseline}
+\begin{frame}{IFTA: cost, performance, and what limits it}
+\begin{itemize}\setlength{\itemsep}{4pt}
+\item Two full transforms per iteration: $0.84\,$ms. $N=2000$: $1.67$--$1.68\,$s.
+\item Bloodstone benchmark: $\Cmax$ from $\ee{2.5}{-6}$ (one ion) to $\ee{2.4}{-5}$ (five ions).
+\end{itemize}
+\vspace{4pt}
+\textbf{Three limits that motivate the rest}
+\begin{enumerate}\setlength{\itemsep}{5pt}
+\item \textbf{No objective function.} It imposes constraints in turn; it cannot be told that an error at an ion matters more than one between ions, or that the largest error matters more than the average.
+\item \textbf{The window is treated uniformly}: all $27{,}300$ pixels alike, although the ions occupy a few hundred.
+\item \textbf{The cost per iteration is two full transforms}, although only about one per cent of the image plane is of interest.
+\end{enumerate}
+\vspace{4pt}
+{\small Part III removes limits 1 and 3; Part IV removes limit 2.}
+\end{frame}
+
+\renewcommand{\chap}{Part III: The gradient method}
+\begin{frame}{A continuous relaxation of the binary pattern}
+\begin{columns}[T]
+\begin{column}{0.48\textwidth}
+\begin{itemize}\setlength{\itemsep}{3pt}
+\item Minimize a loss over $h\in\{0,1\}^n$, $n\approx3\times10^6$: no exhaustive search; testing one mirror at a time is far too slow as the main optimizer.
+\item Route taken: \textbf{deterministic annealing}. A latent $\theta_j$ per mirror and
+\[ h_j=\sig(\theta_j/T),\qquad \frac{\partial h_j}{\partial\theta_j}=\frac{h_j(1-h_j)}{T}. \]
+\item High $T$: grey values. $T\to0$: a step. Final pattern: $h_j=1$ where $\theta_j>0$.
+\item The derivative vanishes for decided mirrors; updates go to undecided ones.
+\end{itemize}
+\end{column}
+\begin{column}{0.5\textwidth}
+\begin{tikzpicture}
+\begin{axis}[width=\textwidth,height=5.6cm,xlabel={latent $\theta$},xmin=-2.5,xmax=2.5,ymin=-0.05,ymax=2.2,
+    legend pos=north west,legend style={font=\tiny,draw=none,fill=white,fill opacity=0.85},
+    grid=both,grid style={gray!15},tick label style={font=\scriptsize},label style={font=\scriptsize}]
+\addplot[black!60,thick,domain=-2.5:2.5,samples=100] {1/(1+exp(-x/1.0))};
+\addlegendentry{$T=1$: grey}
+\addplot[cAccent,very thick,domain=-2.5:2.5,samples=140] {1/(1+exp(-x/0.15))};
+\addlegendentry{$T=0.15$}
+\addplot[cGrad,very thick,dashed,domain=-2.5:2.5,samples=200] {1/(1+exp(-x/0.02))};
+\addlegendentry{$T=0.02$: nearly binary}
+\addplot[cTeal,thick,dotted,domain=-2.5:2.5,samples=140] {0.25*(1/0.15)*exp(-x/0.15)/(1+exp(-x/0.15))^2};
+\addlegendentry{gradient weight ($T=0.15$)}
+\end{axis}
+\end{tikzpicture}
+\end{column}
+\end{columns}
+\end{frame}
+
+\renewcommand{\chap}{Part III: The gradient method}
+\begin{frame}{The annealing schedule}
+\begin{itemize}\setlength{\itemsep}{4pt}
+\item Geometric: $T_k=T_0\,(T_1/T_0)^{k/(N-1)}$, $\;T_0=1$, $T_1=0.003$.
+\item Deterministic start: $\theta_j=\operatorname{logit}(h^{\mathrm{id}}_j)$, so the first pattern \emph{is} the grey-scale hologram.
+\item \textbf{The end must be cold enough.} With $T_1=0.02$ the relaxed loss of a ten-spot run was $\ee{7.6}{-4}$, but $\ee{3.9}{-3}$ after thresholding. Fidelity: $0.9957$ ($T_1=0.02$), $0.9968$ ($0.005$), $0.9969$ ($0.001$). Default $0.003$ is in the flat region.
+\item \textbf{The start must be hot enough.} At 250 steps: $T_0=1$ gave $0.9986$ and $0.9975$ (5 and 10 spots); $T_0=0.3$ at most $0.9872$, $0.9908$; $T_0=0.1$ at most $0.645$, $0.821$.
+\end{itemize}
+\vspace{4pt}
+\intu{At high temperature every mirror is a dimmer, and the problem is smooth. Cooling turns dimmers into switches; each mirror commits while its neighbours are still grey and can compensate. A sudden quench equals thresholding. The problem is not convex at any temperature: the result is a good local optimum, not a certified global one.}
+\end{frame}
+
+\renewcommand{\chap}{Part III: The gradient method}
+\begin{frame}{The loss function (window version)}
+\[
+L=\underbrace{\frac{\sum_W |g-P|^2}{\sum_W |P|^2}}_{\text{fit}}
+\;+\;\alpha K\underbrace{\Big(\frac1{N_W}\sum_W \mathrm{ix}^{\,q}\Big)^{1/q}}_{\text{tail}},
+\qquad
+\mathrm{ix}=\frac{|g-cP|^2}{I_{\mathrm{pk}}},\quad c=\frac{\langle P,g\rangle}{\langle P,P\rangle}
+\]
+Defaults: $\alpha=0.1$, $q=4$, $s=1.3$.
+\begin{itemize}\setlength{\itemsep}{4pt}
+\item \textbf{Fit}: right amplitude \emph{and} phase everywhere, including the scale $s$; this is what uses the binary headroom. Alone it controls the average, not the largest error: one spot, $F=0.9994$ but $\IXmax=\ee{2.6}{-4}$.
+\item \textbf{Tail}: a power mean of the error intensity, between the average ($q=1$) and the maximum ($q\to\infty$). For $q=4$ it follows the maximum within about one order of magnitude, and its gradient goes to the worst pixels.
+\item $K$ puts both terms on the same footing; the loss is invariant to scaling laser power and target together.
+\end{itemize}
+\end{frame}
+
+\renewcommand{\chap}{Part III: The gradient method}
+\begin{frame}{Three details of the tail term, settled by experiment}
+\begin{enumerate}\setlength{\itemsep}{5pt}
+\item \textbf{Take the residual after fitting $c$.} On $g-P$ directly, a fourth-order norm made things worse (ten spots, $s=1.6$: $F$ $0.9986\to0.9924$, $\IXmax$ $\ee{6.5}{-4}\to\ee{9.8}{-4}$): the largest $|g-P|$ sit at the spot peaks, an amplitude mismatch irrelevant to crosstalk. With $c$ fitted the largest residuals are true shape errors, and $\IXmax$ falls about tenfold.
+\item \textbf{Moderate order and weight.} $q=8$ or $\alpha\ge3$ were worse; for one spot $\alpha=0.3$ already costs fidelity.
+\item \textbf{Normalize before raising to a power.} In single precision $\mathrm{ix}^8$ underflows for $\mathrm{ix}\sim10^{-6}$.
+\end{enumerate}
+\vspace{2pt}
+{\small\begin{tabular}{@{}lccc@{}}
+\toprule
+Case (generic test) & $\alpha$, $q$ & Fidelity & $\IXmax$\\
+\midrule
+10 spots, $s=1.6$ & 0 & 0.9986 & $\ee{6.5}{-4}$\\
+10 spots, $s=1.6$ & 1, 4 & 0.9978 & $\ee{6.2}{-5}$\\
+1 spot, $s=1.3$ & 0 & 0.9994 & $\ee{2.6}{-4}$\\
+1 spot, $s=1.3$ & 0.1, 4 & 0.9989 & $\ee{8.8}{-6}$\\
+\bottomrule
+\end{tabular}}
+\end{frame}
+
+\renewcommand{\chap}{Part III: The gradient method}
+\begin{frame}{The gradient through the optics}
+\[ \theta\;\mapsto\;h=\sig(\theta/T)\;\mapsto\;u=Ah\;\mapsto\;g=\M u\;\mapsto\;L \]
+\[ dL=\RE\langle E,dg\rangle,\quad E=2\frac{\partial L}{\partial g^*}
+\quad\Longrightarrow\quad
+\frac{\partial L}{\partial\theta_j}=\frac{h_j(1-h_j)}{T}\,\RE\big[A_j^*(\M^{\mathsf H}E)_j\big] \]
+\begin{itemize}\setlength{\itemsep}{4pt}
+\item $E$: the weighted error field in the window, in closed form (fit term: $E=2(g-P)/\sum|P|^2$).
+\item $\M^{\mathsf H}E$: that error propagated back to the DMD. Its value at mirror $j$ says how the light from that mirror correlates with the error.
+\end{itemize}
+\keybox{Cost of the gradient}{One forward transform, a closed-form computation on the window, one adjoint transform. No automatic differentiation. Checked against autodiff in the library's tests.}
+\end{frame}
+
+\renewcommand{\chap}{Part III: The gradient method}
+\begin{frame}{The optimizer: Adam}
+\begin{itemize}\setlength{\itemsep}{4pt}
+\item Per mirror, inside the same GPU kernel: $\beta_1=0.9$, $\beta_2=0.999$, $\epsilon=10^{-8}$; learning rate falls geometrically $0.15\to0.05$.
+\item Adam divides by the running gradient magnitude: the step in $\theta$ is of order $\mu$ whatever the gradient scale. This makes the factor $1/T$ (up to $333$) harmless.
+\end{itemize}
+\vspace{2pt}
+\textbf{Measured alternatives (generic test)}
+\begin{itemize}\setlength{\itemsep}{3pt}
+\item No momentum: fidelity $0.9906$--$0.9931$ against $0.9982$.
+\item Lion (sign of the momentum): $0.9947$--$0.9951$ against $0.9978$.
+\item Rates $0.1$--$0.15$ better than $0.05$, $0.2$, $0.3$.
+\end{itemize}
+\vspace{2pt}
+\caut{Sensitivity to rounding. A learning rate of $0.149$ or $0.151$ instead of $0.150$ moved a short run's fidelity between $0.9951$ and $0.9963$; $\IXmax$ differs by up to $2\times$ between implementations from rounding alone. Differences of this size between single runs are not significant.}
+\end{frame}
+
+\renewcommand{\chap}{Part III: Making it fast}
+\begin{frame}{Making it fast: from $3.7$ to $0.99\,$ms per iteration}
+\begin{columns}[T]
+\begin{column}{0.55\textwidth}
+\textbf{1. Compute only the window.} The 2D transform factorizes: multiply by the $65$ needed rows of the DFT matrix along $y$, then a 1D FFT along $x$. Exact; a reordering of the same sums. Wins up to about $140$ rows; zoom grids use two matrix products.
+
+\smallskip
+\textbf{2. One pass over the mirrors.} Gradient, Adam update and the new field in one compiled kernel: $48$ bytes per mirror, at the GPU's memory bandwidth (about $400\,$GB/s).
+
+\smallskip
+\textbf{3. Avoid launch overhead.} About twenty tiny GPU operations for $E$ cost $1.1\,$ms per step to launch from Python; recorded once as a CUDA graph and replayed.
+\end{column}
+\begin{column}{0.43\textwidth}
+{\small\begin{tabular}{@{}lc@{}}
+\toprule
+Version & ms/iter\\
+\midrule
+Autodiff, full transforms & 3.7\\
+Analytic grad., pruned, fused & 1.38\\
+\quad + TF32 adjoint & 1.23\\
+\quad + fp32 kernel, real products & 1.17\\
+\quad + CUDA graph (library) & 0.99\\
+\midrule
+IFTA iteration & 0.84\\
+\bottomrule
+\end{tabular}}
+\end{column}
+\end{columns}
+\end{frame}
+
+\renewcommand{\chap}{Part III: Making it fast}
+\begin{frame}{Result: the gradient method against IFTA}
+\begin{columns}[T]
+\begin{column}{0.5\textwidth}
+\textbf{Generic test}: fewest gradient iterations that match 2000 IFTA iterations ($1.67\,$s) in every window quantity.
+
+\smallskip
+{\small\begin{tabular}{@{}ccc@{}}
+\toprule
+Spots & vs IFTA $s=1.0$ & vs IFTA $s=1.3$\\
+\midrule
+1 & $N=500$, $0.51\,$s & $N=1000$, $1.01\,$s\\
+5 & $N=150$, $0.17\,$s & $N=300$, $0.33\,$s\\
+10 & $N=150$, $0.18\,$s & $N=300$, $0.33\,$s\\
+\bottomrule
+\end{tabular}}
+
+\smallskip
+{\small The fair comparison is at equal $s$: part of the old advantage was the target scale, which IFTA can use too.}
+\end{column}
+\begin{column}{0.48\textwidth}
+\textbf{But on the ion benchmark} ($s=1.3$, single runs):
+
+\smallskip
+{\small\begin{tabular}{@{}lcc@{}}
+\toprule
+$\Cmax$ & IFTA, $1.68\,$s & gradient, $0.52\,$s\\
+\midrule
+\code{1\_of\_9} & $\ee{2.5}{-6}$ & $\ee{1.1}{-6}$\\
+\code{2\_of\_9} & $\ee{3.6}{-6}$ & $\ee{4.0}{-6}$\\
+\code{3\_of\_9} & $\ee{8.4}{-6}$ & $\ee{9.9}{-6}$\\
+\code{5\_of\_9} & $\ee{2.4}{-5}$ & $\ee{1.3}{-5}$\\
+\bottomrule
+\end{tabular}}
+
+\smallskip
+Three times faster; better in two cases, slightly worse in two. The window loss does not know where the ions are.
+\end{column}
+\end{columns}
+\end{frame}
+
+\renewcommand{\chap}{Part IV: A loss that knows where the ions are}
+\begin{frame}{Ion-aware solvers: what changes}
+\begin{itemize}\setlength{\itemsep}{6pt}
+\item Kept from Part III: annealed sigmoid, analytic gradient, Adam, same schedules, deterministic start.
+\item Changed: \textbf{the loss}, \textbf{the phases of the target}, and \textbf{what happens after binarization}.
+\item They need the positions of \emph{all} ions, addressed or not.
+\end{itemize}
+\vspace{6pt}
+\textbf{Regions on the coarse zoom grid} ($128\times128$, $4.25\um$)
+\begin{center}
+\begin{tikzpicture}[x=1mm,y=1mm]
+  \fill[black!4] (0,0) rectangle (120,20);
+  \draw[black!40] (0,0) rectangle (120,20);
+  \foreach \i/\k in {0/0,1/0,2/0,3/1,4/1,5/0,6/1,7/0,8/0}{
+    \pgfmathsetmacro{\x}{12+\i*12}
+    \ifnum\k=1
+      \fill[cGood!30,draw=cGood,thick] (\x,10) circle (4.8);
+      \fill[cGood] (\x,10) circle (0.7);
+    \else
+      \fill[cWarn!18,draw=cWarn,thick] (\x,10) circle (4.5);
+      \fill[black!60] (\x,10) circle (0.7);
+    \fi
+    \node[font=\tiny] at (\x,2.5){\i};
+  }
+  \fill[cGood!30,draw=cGood,thick] (4,-5) circle (1.6);
+  \node[font=\scriptsize,anchor=west] at (7,-5){signal discs, radius $1.6\,w_0$, weight 1};
+  \fill[cWarn!18,draw=cWarn,thick] (54,-5) circle (1.6);
+  \node[font=\scriptsize,anchor=west] at (57,-5){dark discs, $1.5\,w_0$, weight 1};
+  \fill[black!4,draw=black!40] (95.5,-6.5) rectangle (98.5,-3.5);
+  \node[font=\scriptsize,anchor=west] at (100,-5){rest: $0.5$};
+\end{tikzpicture}
+\end{center}
+{\small Drawn for \code{3\_of\_9}: ions 3, 4, 6 addressed.}
+\end{frame}
+
+\renewcommand{\chap}{Part IV: A loss that knows where the ions are}
+\begin{frame}{The ion-site loss}
+\[
+L=\underbrace{\frac{\sum w_{\mathrm c}|g-P|^2}{\sum w_{\mathrm c}|P|^2}}_{\text{fit}}
++\alpha_{\mathrm t}K\underbrace{\Big(\frac1{N_{\mathcal D}}\sum_{\mathcal D}\mathrm{ix}^{q}\Big)^{1/q}}_{\text{dark-site tail}}
++\lambda_uK\underbrace{\frac1M\sum_{k}\Big(\frac{m_k-\bar m}{\bar m}\Big)^2}_{\text{uniformity}}
+\]
+{\small $\alpha_{\mathrm t}=0.3$ ($0.25$ in \code{v2\_deep}), $q=4$, $\lambda_u=0.05$, background $0.5$, $s=1.3$.}
+\begin{itemize}\setlength{\itemsep}{3pt}
+\item \textbf{The tail runs over the dark discs only} (about $450$--$900$ points): it now approximates the maximum \emph{at the non-addressed ions}, the numerator of $\Cmax$.
+\item \textbf{The target in the dark discs is set to zero}: no incentive to reproduce tiny residues of neighbouring spots; there, the residual is the field itself.
+\item \textbf{The background keeps half weight}: the evaluation discs are smaller than the loss discs, and light just outside is still close to the ions.
+\item \textbf{A uniformity term} equalizes the addressed spots: $U\le10^{-3}$ on nine ions.
+\end{itemize}
+\caut{There is no efficiency term (power is set by $s$ and by a floor in the refinement), and no CVaR or top-$k$ term.}
+\end{frame}
+
+\renewcommand{\chap}{Part IV: A loss that knows where the ions are}
+\begin{frame}{What the ion-site loss buys, and what it costs}
+{\small\begin{tabular}{@{}lccccc@{}}
+\toprule
+$N=500$, $s=1.3$, single runs & Time (s) & \code{1\_of\_9} & \code{2\_of\_9} & \code{3\_of\_9} & \code{5\_of\_9}\\
+\midrule
+Window loss (Part III) & 0.52--0.53 & $\ee{1.12}{-6}$ & $\ee{4.04}{-6}$ & $\ee{9.92}{-6}$ & $\ee{1.34}{-5}$\\
+Ion-site loss, $q=4$ & 0.62--0.64 & $\ee{1.86}{-6}$ & $\ee{2.67}{-6}$ & $\ee{7.45}{-6}$ & $\ee{7.84}{-6}$\\
+Ion-site, log-sum-exp tail & 0.62--0.64 & $\ee{3.43}{-7}$ & $\ee{1.21}{-5}$ & $\ee{1.09}{-5}$ & $\ee{3.35}{-5}$\\
+Ion-site, free phases & 0.79 & -- & -- & $\ee{6.39}{-6}$ & $\ee{3.07}{-6}$\\
+Ion-site, free phases, + rank-1 & 0.77--0.80 & -- & -- & $\ee{5.24}{-6}$ & $\ee{2.61}{-6}$\\
+\bottomrule
+\end{tabular}}
+\vspace{6pt}
+\begin{itemize}\setlength{\itemsep}{4pt}
+\item Crosstalk falls $1.3$--$1.7\times$ for two or more addressed ions; rises for one.
+\item The trade: window fidelity drops from $0.999$ to about $0.98$, $\IXmax$ rises from $10^{-5}$ to $10^{-3}$. Error is moved to where there is no ion. If the ion positions are not known, use the window loss.
+\item The large gains of Part V come from the \emph{combination}: longer anneal ($N\ge2000$), zeroed dark target, stronger tail, optimized phases, fine-grid refinement. Their separate contributions at $N=2000$ were not isolated.
+\end{itemize}
+\end{frame}
+
+\renewcommand{\chap}{Part IV: Choosing the phases of the spots}
+\begin{frame}{Why equal phases waste light}
+\begin{itemize}\setlength{\itemsep}{4pt}
+\item Hologram amplitude $a=|T|/|A|$ divided by its maximum over the aperture, with
+\[ |T(\bm\xi)|\propto e^{-|\bm\xi|^2/\rho_0^2}\Big|\sum_{k=1}^{M}e^{i\varphi_k}e^{2\pi i\,\mathbf d_k\cdot\bm\xi/(\lambda f)}\Big| . \]
+\item Equal $\varphi_k$: the terms add in phase at the centre ($M$), elsewhere to about $\sqrt M$. The single peak is pinned to $a=1$; the pattern is scaled down by $1/M$.
+\item Each spot gets $1/M^2$ of the single-spot power; the total falls as $1/M$. Measured: $0.358$, $0.216$, $0.144$, $0.086\,\%$ for $M=1,2,3,5$.
+\item With phases that keep the sum near $\sqrt M$ everywhere (a low \emph{crest factor}): scale-down only $1/\sqrt M$, and the total stays constant.
+\end{itemize}
+\vspace{3pt}
+\intu{Several singers are loudest when all their pressure maxima coincide; an amplifier that must not clip is set for those instants. Stagger the singers and it can be turned up. Here the amplifier is the mirror array (transmission at most one) and the staggering is the choice of $\varphi_k$. In the image plane the spots are separate and their intensities do not depend on $\varphi_k$.}
+\end{frame}
+
+\renewcommand{\chap}{Part IV: Choosing the phases of the spots}
+\begin{frame}{The phase optimization and its effect}
+\begin{columns}[T]
+\begin{column}{0.52\textwidth}
+\textbf{Implementation}
+\begin{itemize}\setlength{\itemsep}{2pt}
+\item Aperture sampled on $96\times96$ points where $|A|>5\,\%$ of its maximum.
+\item Minimize a power mean of order $12$ of the amplitude (a smooth maximum), Adam, $120$ steps.
+\item $24$ random starts in parallel; keep the one with the lowest true maximum.
+\item $118$--$135\,$ms, about $30\,$ms as a CUDA graph. Used for three or more addressed ions (for two, one relative phase only shifts the fringes: no gain).
+\end{itemize}
+\end{column}
+\begin{column}{0.46\textwidth}
+\textbf{Effect}
+\begin{itemize}\setlength{\itemsep}{2pt}
+\item \code{3\_of\_9}: power $0.144\to0.179\,\%$ ($\times1.25$).
+\item \code{5\_of\_9}: $0.086\to0.255\,\%$ ($\times2.96$); $\Cmax$ $\ee{7.8}{-6}\to\ee{3.1}{-6}$.
+\item Twenty ions, equal $s$: $\times3.0$, $5.9$, $9.9$ for $5$, $10$, $16$ addressed.
+\end{itemize}
+\end{column}
+\end{columns}
+\vspace{6pt}
+\caut{The phases are free only if the experiment depends on the \emph{intensity} at each ion, as for cooling, pumping and detection at $369\,$nm. Not for coherent operations that depend on the relative optical phase between ions. Switch: \code{free\_phase}.}
+\end{frame}
+
+\renewcommand{\chap}{Part IV: Discrete refinement}
+\begin{frame}{Discrete refinement: exact single-mirror flips}
+\begin{itemize}\setlength{\itemsep}{4pt}
+\item Annealing ends with a threshold. Nothing guarantees the result is optimal \emph{as a binary pattern}: the last steps were on a relaxed problem, a coarse grid, reduced precision.
+\item Flipping mirror $j=(r,c)$ changes the field at every image point by
+\[ \Delta g(\mathbf x)=(1-2h_j)\,A_j\,D^y_{\mathbf x,r}\,D^x_{\mathbf x,c} : \]
+one multiplication and addition per point, no transform, \textbf{exact}.
+\item Direct binary search, but only over a short list of promising mirrors.
+\end{itemize}
+\vspace{2pt}
+\textbf{Objective} on the fine grid, inside the ion discs:
+\[ J=\Cmax+0.4\,C_{\mathrm{core}}+0.05\,U \]
+\begin{itemize}\setlength{\itemsep}{2pt}
+\item $C_{\mathrm{core}}$: dark discs shrunk to $0.35\,w_0$; stops the refinement from moving light from the rim of a dark disc onto the ion.
+\item A flip is accepted only if $J$ falls and the addressed power stays above $99.5\,\%$.
+\end{itemize}
+\end{frame}
+
+\renewcommand{\chap}{Part IV: Discrete refinement}
+\begin{frame}{Candidates, variants, and why so few flips matter}
+\begin{itemize}\setlength{\itemsep}{3pt}
+\item Candidates: the $K=800$ mirrors with the most negative predicted change, from a gradient.
+\item \textbf{First improvement} (\code{unified\_v2}): batches of 10, flip the best if it helps; up to 8 rounds.
+\item \textbf{Best improvement} (\code{v2\_fast}, \code{v2\_deep}): each of 64 steps evaluates all 800 candidates exactly and flips the single best (earlier flips may be undone); up to 12 rounds; replayed as a CUDA graph.
+\item Default runs: $2$ to $137$ flips out of three million; $0.04$--$0.16\,$s (best-improvement).
+\end{itemize}
+\keybox{An estimate}{About $55{,}000$ mirrors are on in the \code{1\_of\_9} pattern: one mirror is about $2\times10^{-5}$ of the peak amplitude. A residual of $10^{-7}$ in intensity is $3\times10^{-4}$ in amplitude: the coherent contribution of some fifteen mirrors. A few well-chosen flips change it substantially. At a residue of $10^{-5}$ it would take hundreds per site: refinement only helps after a good anneal.}
+\vspace{2pt}
+{\small Best- instead of first-improvement at $N=2000$: median $\Cmax$ $\ee{1.22}{-6}\to\ee{8.5}{-7}$ (\code{3\_of\_9}).}
+\end{frame}
+
+\renewcommand{\chap}{Part IV: Discrete refinement}
+\begin{frame}{The solvers side by side}
+{\footnotesize\begin{tabular}{@{}l>{\raggedright\arraybackslash}p{6.4cm}>{\raggedright\arraybackslash}p{3.6cm}l@{}}
+\toprule
+Method & Algorithm & Objective & Needs\\
+\midrule
+\code{simple} & threshold grey hologram at $0.5$ & none & spot positions\\
+\code{random} & pulse-width grating, random threshold & none & spot positions\\
+\code{ifta} & alternating projections, $N=2000$ & target in window & spot positions\\
+\code{gradient} & anneal, $N=500$, $s=1.3$ & window loss & spot positions\\
+\code{callum} & straight-through estimator, $N=5000$ & overlap on discs & all sites\\
+\code{unified\_v2} & anneal $N=2000$, fp32; phases; first-improvement refinement & ion-site loss, $J$ & all sites\\
+\code{v2\_fast} & as above, half-precision loop on illuminated columns; best-improvement & same & all sites, CUDA\\
+\code{v2\_deep} & as \code{v2\_fast}, $N=3500$ & $\alpha_{\mathrm t}=0.25$ & all sites, CUDA\\
+\bottomrule
+\end{tabular}}
+\vspace{6pt}
+\begin{itemize}\setlength{\itemsep}{3pt}
+\item \code{v2\_fast}/\code{v2\_deep}: packed half-precision field read directly by the matrix products; $1.24\to0.68\,$ms per step. Forward-field error $\ee{5.1}{-11}$ of the peak; all reported values come from the binary pattern in double precision.
+\item \code{callum}: reimplementation of Callum Irving's lab prototype, kept as a reference ($12.6\,$s).
+\end{itemize}
+\end{frame}
+
+\renewcommand{\chap}{Part V: Nine ions, all methods}
+\begin{frame}{Nine ions: all methods, single runs}
+{\footnotesize\setlength{\tabcolsep}{3.5pt}\begin{tabular}{@{}lc cc cc cc cc@{}}
+\toprule
+ & & \multicolumn{2}{c}{\code{1\_of\_9}} & \multicolumn{2}{c}{\code{2\_of\_9}} & \multicolumn{2}{c}{\code{3\_of\_9}} & \multicolumn{2}{c}{\code{5\_of\_9}}\\
+\cmidrule(lr){3-4}\cmidrule(lr){5-6}\cmidrule(lr){7-8}\cmidrule(l){9-10}
+Method & Time (s) & $\eta$ (\%) & $\Cmax$ & $\eta$ & $\Cmax$ & $\eta$ & $\Cmax$ & $\eta$ & $\Cmax$\\
+\midrule
+\code{simple} & 0.02 & 0.256 & $\ee{7.0}{-3}$ & 0.110 & $0.12$ & 0.026 & $1.0$ & 0.030 & $0.50$\\
+\code{random} & 0.02 & 0.341 & $\ee{1.0}{-5}$ & 0.206 & $\ee{3.1}{-5}$ & 0.136 & $\ee{8.1}{-5}$ & 0.082 & $\ee{2.1}{-4}$\\
+\code{ifta}, $s=1.0$ & 1.68 & 0.212 & $\ee{1.9}{-6}$ & 0.128 & $\ee{5.4}{-6}$ & 0.085 & $\ee{1.7}{-5}$ & 0.051 & $\ee{4.1}{-5}$\\
+\code{ifta}, $s=1.3$ & 1.68 & 0.358 & $\ee{2.5}{-6}$ & 0.216 & $\ee{3.6}{-6}$ & 0.144 & $\ee{8.4}{-6}$ & 0.086 & $\ee{2.4}{-5}$\\
+\code{gradient} & 0.52 & 0.358 & $\ee{1.1}{-6}$ & 0.216 & $\ee{4.0}{-6}$ & 0.144 & $\ee{9.9}{-6}$ & 0.086 & $\ee{1.3}{-5}$\\
+\code{callum} & 12.6--13.8 & 0.343 & $\ee{6.4}{-7}$ & 0.209 & $\ee{5.3}{-6}$ & 0.140 & $\ee{1.4}{-5}$ & 0.086 & $\ee{1.6}{-5}$\\
+\midrule
+\code{unified\_v2} & 2.65--3.02 & 0.358 & $\ee{1.6}{-7}$ & 0.215 & $\ee{4.0}{-7}$ & 0.179 & $\ee{1.3}{-6}$ & 0.255 & $\ee{1.3}{-6}$\\
+\code{v2\_fast} & 1.44--1.49 & 0.358 & $\ee{6.5}{-8}$ & 0.216 & $\ee{4.2}{-7}$ & 0.179 & $\ee{1.1}{-6}$ & 0.255 & $\ee{2.4}{-6}$\\
+\code{v2\_deep} & 2.44--2.49 & 0.358 & $\ee{7.8}{-8}$ & 0.215 & $\ee{2.0}{-7}$ & 0.179 & $\ee{3.5}{-7}$ & 0.255 & $\ee{5.0}{-7}$\\
+\bottomrule
+\end{tabular}}
+\vspace{4pt}
+\begin{itemize}\setlength{\itemsep}{2pt}\small
+\item Direct methods: not for low crosstalk. Window methods comparable; \code{gradient} three times faster.
+\item Ion-aware solvers: about \textbf{one order of magnitude} below IFTA at equal $s$ (\code{v2\_deep}: $32$, $18$, $24$, $47\times$).
+\item Optimized phases triple the power for five spots. Single runs do not rank the best solvers reliably.
+\end{itemize}
+\end{frame}
+
+\renewcommand{\chap}{Part V: Nine ions, all methods}
+\begin{frame}{What the patterns look like (\code{3\_of\_9}, single runs)}
+\begin{center}
+\includegraphics[width=\textwidth]{ion_chain_comparison_3of9.png}
+\end{center}
+{\small Left: intensity at the ions, log scale. Right: along the chain; dashed lines are ion positions, shaded bands the one-waist discs at the dark ions.}
+\end{frame}
+
+\renewcommand{\chap}{Part V: The best solvers by medians}
+\begin{frame}{The best solvers compared by medians}
+{\footnotesize\begin{tabular}{@{}llccccc@{}}
+\toprule
+Case & Solver & Time (s) & $\eta$ (\%) & $\Cmax$ median [IQR] & Shifted grid & 1D centre\\
+\midrule
+\code{1\_of\_9} & \code{unified\_v2} & 2.54 & 0.3577 & $\ee{8.7}{-8}$ [$8.2$--$13$] & $\ee{8.8}{-8}$ & $\ee{4.5}{-8}$\\
+ & \code{v2\_fast} & 1.49 & 0.3577 & $\ee{3.9}{-8}$ [$3.0$--$5.4$] & $\ee{3.8}{-8}$ & $\ee{6.9}{-9}$\\
+ & \code{v2\_deep} & 2.46 & 0.3576 & $\ee{2.4}{-8}$ [$2.3$--$3.0$] & $\ee{2.3}{-8}$ & $\ee{5.9}{-9}$\\
+\midrule
+\code{2\_of\_9} & \code{unified\_v2} & 2.76 & 0.2154 & $\ee{4.8}{-7}$ [$4.7$--$17$] & $\ee{4.7}{-7}$ & $\ee{2.9}{-7}$\\
+ & \code{v2\_fast} & 1.43 & 0.2156 & $\ee{4.6}{-7}$ [$4.2$--$5.2$] & $\ee{4.6}{-7}$ & $\ee{4.1}{-7}$\\
+ & \code{v2\_deep} & 2.44 & 0.2154 & $\ee{2.4}{-7}$ [$2.1$--$2.5$] & $\ee{2.3}{-7}$ & $\ee{1.9}{-7}$\\
+\midrule
+\code{3\_of\_9} & \code{unified\_v2} & 2.91 & 0.1791 & $\ee{2.0}{-6}$ [$1.7$--$3.5$] & $\ee{2.0}{-6}$ & $\ee{1.0}{-6}$\\
+ & \code{v2\_fast} & 1.46 & 0.1791 & $\ee{8.5}{-7}$ [$8.2$--$9.1$] & $\ee{8.5}{-7}$ & $\ee{9.9}{-7}$\\
+ & \code{v2\_deep} & 2.47 & 0.1790 & $\ee{4.2}{-7}$ [$4.1$--$4.3$] & $\ee{4.1}{-7}$ & $\ee{3.7}{-7}$\\
+\midrule
+\code{5\_of\_9} & \code{unified\_v2} & 2.85 & 0.2553 & $\ee{1.3}{-6}$ [$1.2$--$1.3$] & $\ee{1.3}{-6}$ & $\ee{4.8}{-7}$\\
+ & \code{v2\_fast} & 1.46 & 0.2553 & $\ee{1.0}{-6}$ [$0.85$--$1.7$] & $\ee{1.0}{-6}$ & $\ee{5.4}{-7}$\\
+ & \code{v2\_deep} & 2.47 & 0.2550 & $\ee{4.0}{-7}$ [$3.1$--$4.9$] & $\ee{3.9}{-7}$ & $\ee{3.6}{-7}$\\
+\bottomrule
+\end{tabular}}
+
+{\tiny IQR in the same power of ten as the median. Medians over the default solve and five with perturbed starts (\code{unified\_v2}: five perturbed only).}
+\end{frame}
+
+\renewcommand{\chap}{Part V: The best solvers by medians}
+\begin{frame}{Reading the medians, and what determines the quality}
+\begin{columns}[T]
+\begin{column}{0.49\textwidth}
+\textbf{Reading}
+\begin{itemize}\setlength{\itemsep}{3pt}\small
+\item \code{v2\_fast} beats \code{unified\_v2} in all four cases, at half the time.
+\item \code{v2\_deep} is at least as good as \code{unified\_v2} everywhere, in slightly less time; $3.2$--$4.8\times$ lower for three and five ions; $20$--$60\times$ below IFTA.
+\item Shifted grid within $4\,\%$: the refinement is not fitting the sample points.
+\item Spread is large, sometimes bimodal: \code{unified\_v2} on \code{2\_of\_9} with ten more starts gave a median of $\ee{1.4}{-6}$, not $\ee{4.8}{-7}$.
+\end{itemize}
+\end{column}
+\begin{column}{0.49\textwidth}
+\textbf{What determines quality}
+\begin{itemize}\setlength{\itemsep}{3pt}\small
+\item \textbf{Iterations are the main lever}: $N=2000\to3000$ halved the median; saturates beyond $3500$.
+\item Shorter runs cost quality ($N=1400$: $\ee{1.4}{-6}$, $\ee{1.8}{-6}$); no schedule did better than the geometric one.
+\item Reduced precision does not set a floor: different local optima, within the spread.
+\item Fragile at $5\times10^{-7}$: a rounding-only change moved one median from $\ee{4.8}{-7}$ to $\ee{7.1}{-7}$.
+\end{itemize}
+\end{column}
+\end{columns}
+\end{frame}
+
+\renewcommand{\chap}{Part V: The best solvers by medians}
+\begin{frame}{IFTA, \code{unified\_v2}, \code{v2\_fast}, \code{v2\_deep} (\code{3\_of\_9})}
+\begin{center}
+\includegraphics[width=\textwidth]{ion_chain_v2_fast_3of9.png}
+\end{center}
+{\small The \code{v2\_fast} and \code{v2\_deep} panels show perturbed-start solves close to their medians ($\ee{8.7}{-7}$, $\ee{4.2}{-7}$).}
+\end{frame}
+
+\renewcommand{\chap}{Part V: Twenty ions, repeatability, drift}
+\begin{frame}{Twenty ions: target scale and spot phases}
+\begin{columns}[T]
+\begin{column}{0.56\textwidth}
+{\scriptsize\setlength{\tabcolsep}{3pt}\begin{tabular}{@{}lc cc cc c@{}}
+\toprule
+ & & \multicolumn{2}{c}{Equal phases} & \multicolumn{2}{c}{Optimized} & \\
+\cmidrule(lr){3-4}\cmidrule(lr){5-6}
+Addr. & $s$ & $\eta$ & $\Cmax$ & $\eta$ & $\Cmax$ & ratio\\
+\midrule
+1 of 20 & 1.0 & 0.2097 & $\ee{9.6}{-6}$ & & & \\
+ & 1.3 & 0.3660 & $\ee{3.2}{-6}$ & & & \\
+ & 1.5 & 0.4853 & $\ee{2.5}{-6}$ & & & \\
+5 of 20 & 1.3 & 0.0866 & $\ee{9.7}{-6}$ & 0.2561 & $\ee{1.1}{-5}$ & 2.96\\
+10 of 20 & 1.3 & 0.0432 & $\ee{1.9}{-5}$ & 0.2531 & $\ee{2.4}{-6}$ & 5.86\\
+16 of 20 & 1.3 & 0.0271 & $\ee{2.1}{-5}$ & 0.2677 & $\ee{1.1}{-5}$ & 9.88\\
+ & 1.5 & 0.0363 & $\ee{1.4}{-5}$ & 0.3610 & $\ee{4.3}{-6}$ & 9.94\\
+\bottomrule
+\end{tabular}}
+\end{column}
+\begin{column}{0.42\textwidth}
+\begin{itemize}\setlength{\itemsep}{3pt}\small
+\item $N=500$ prototype: absolute crosstalk not comparable with nine ions.
+\item One ion: power follows $s^2$ up to $1.5$.
+\item Optimized phases keep the total near $0.25$--$0.27\,\%$ for 5, 10, 16 ions: gain $3.0$, $5.9$, $9.9$ at equal $s$.
+\item Earlier ``13 times'' compared different $s$.
+\item $U\approx0.05$ on twenty ions (vs $10^{-3}$ on nine): cause not established.
+\end{itemize}
+\end{column}
+\end{columns}
+\end{frame}
+
+\renewcommand{\chap}{Part V: Twenty ions, repeatability, drift}
+\begin{frame}{Repeatability and sensitivity to wavefront drift}
+\begin{columns}[T]
+\begin{column}{0.47\textwidth}
+\textbf{Starting point}
+\begin{itemize}\setlength{\itemsep}{2pt}\small
+\item Power and uniformity reproducible to a fraction of a per cent; crosstalk varies by tens of per cent between perturbed starts.
+\item Practical: run several perturbed solves and keep the best, then confirm by measurement, since the model is not the apparatus.
+\end{itemize}
+\textbf{Robust training} (nominal plus four perturbed wavefronts): better 95th percentile in three of four settings, worse in one, $4.3\,$s. Not adopted.
+\end{column}
+\begin{column}{0.51\textwidth}
+\textbf{Simulated low-order drift} (tip, tilt, defocus, astigmatism; 50 draws)
+
+\smallskip
+{\scriptsize\setlength{\tabcolsep}{2.5pt}\begin{tabular}{@{}llccc@{}}
+\toprule
+Case & Solver & none & $0.05\lambda$ & $0.10\lambda$\\
+\midrule
+\code{3\_of\_9} & \code{v2\_fast} & $\ee{8.40}{-7}$ & $\ee{8.48}{-7}$ & $\ee{8.74}{-7}$\\
+ & \code{v2\_deep} & $\ee{4.22}{-7}$ & $\ee{4.28}{-7}$ & $\ee{4.45}{-7}$\\
+\code{5\_of\_9} & \code{v2\_fast} & $\ee{9.98}{-7}$ & $\ee{1.01}{-6}$ & $\ee{1.07}{-6}$\\
+ & \code{v2\_deep} & $\ee{3.36}{-7}$ & $\ee{3.36}{-7}$ & $\ee{3.52}{-7}$\\
+\bottomrule
+\end{tabular}}
+
+\smallskip
+{\small At $0.1\lambda$ RMS: medians up $4$--$13\,\%$, 95th percentiles within $30\,\%$. Not covered: fine-scale errors, amplitude or pointing changes.}
+\end{column}
+\end{columns}
+\end{frame}
+
+\renewcommand{\chap}{Part V: Updating a hologram when ions move}
+\begin{frame}{Updating a hologram when the ions move}
+\keybox{Summary in one sentence}{A solved hologram cannot be nudged cheaply: below about $0.2$ waists the old hologram is still good and nothing needs computing; for larger moves a warm-started solve needs about half the steps of a full solve, so the gain is at most about two.}
+\vspace{4pt}
+\begin{itemize}\setlength{\itemsep}{3pt}\small
+\item Study with Claude (Anthropic), 14--15 December 2026; server model of 14 December ($1600\times1960$, unit amplitude, double-pass phase); \code{v2\_fast}.
+\item Four kinds of change (shift along, shift across, one ion moves, stretch), sizes $0.01$ to $2\,w_0$; five holograms each; $\Cmax$ on a $1.25\um$ grid the solver never sees.
+\item Routes: old hologram unchanged; refinement only; phase ramp; warm start from the stored $\theta$ ($300$, $600$, $1000$ steps; ``gentle'' or ``hotter''); short cold solve ($1000$ steps).
+\end{itemize}
+\vspace{4pt}
+{\small Full solve: $1.63\,$s = geometry $0.17$ + phases $0.04$ + loop $1.38$ + refinement $0.04$.}
+\end{frame}
+
+\renewcommand{\chap}{Part V: Updating a hologram when ions move}
+\begin{frame}{Result 1: the old hologram tolerates small moves}
+\begin{center}
+\includegraphics[width=\textwidth]{warm_tolerance.png}
+\end{center}
+\begin{itemize}\setlength{\itemsep}{2pt}\small
+\item Nulls unchanged for a common shift up to $0.3\,w_0$ ($\Cmax$ ratio $0.7$--$1.6$): the loss's dark discs ($1.5\,w_0$) are wider than the evaluation discs ($w_0$).
+\item What is lost is light: $\exp(-2\delta^2/w_0^2)$: $99\,\%$ at $0.1\,w_0$, $93\,\%$ at $0.2$, $85\,\%$ at $0.3$, $63\,\%$ at $0.5$, $14\,\%$ at $w_0$.
+\end{itemize}
+\end{frame}
+
+\renewcommand{\chap}{Part V: Updating a hologram when ions move}
+\begin{frame}{Result 2: a warm start saves about half, not more}
+\begin{center}
+\includegraphics[width=\textwidth]{warm_methods_3_of_9.png}
+\end{center}
+\begin{itemize}\setlength{\itemsep}{2pt}\small
+\item $1000$ warm steps, gentle: equal to a cold solve up to $0.3\,w_0$ (three or five ions), $0.91$ instead of $1.63\,$s; fails at $\ge1\,w_0$.
+\item $1000$ warm steps, hotter: within about $2\times$ of cold up to $1\,w_0$; the safer setting, and better for one or two ions.
+\item $600$ steps: $2$--$3\times$ worse beyond $0.1\,w_0$. Refinement only and the phase ramp do not work.
+\end{itemize}
+\end{frame}
+
+\renewcommand{\chap}{Part V: Updating a hologram when ions move}
+\begin{frame}{Why there is no cheap update}
+\intu{The spots are easy; the noise is the work. The grey-scale hologram for any positions is a formula. The $2000$ steps decide, mirror by mirror, how to round it to on and off so the rounding error avoids the dark ions. That decision is tied to where the carrier fringes fall on the mirror grid. Move the spots and the fringes move: the rounding must be decided again.}
+\vspace{6pt}
+\begin{itemize}\setlength{\itemsep}{4pt}
+\item A shift $\delta$ is a phase ramp; at the edge of a spot's hologram the fringes move by
+\[ \Delta_{\text{fringe}}\approx\frac{4}{2\pi}\cdot\frac{2\delta}{w_0}\approx1.3\,\frac{\delta}{w_0}\ \text{mirrors}. \]
+\item $\delta=0.03\,w_0$: $0.04$ mirror, almost nothing changes. $0.3\,w_0$: $0.4$ mirror, much must be re-rounded. $w_0$: more than one mirror, the old pattern carries no information there.
+\item Two cold solves for positions $0.01\,w_0$ apart differ in more than $10{,}000$ mirrors, yet are equally good: the solutions are many and scattered.
+\end{itemize}
+\end{frame}
+
+\renewcommand{\chap}{Part V: Updating a hologram when ions move}
+\begin{frame}{Chained updates, and when updating is useful}
+\begin{columns}[T]
+\begin{column}{0.44\textwidth}
+\includegraphics[width=\textwidth]{warm_chain.png}
+
+{\small Twenty updates of $0.1\,w_0$ each: $\Cmax$ stays at or below a cold solve; errors do not accumulate. Spot phases kept to $0.003\,$rad.}
+\end{column}
+\begin{column}{0.54\textwidth}
+{\scriptsize\begin{tabular}{@{}l>{\raggedright\arraybackslash}p{4.3cm}@{}}
+\toprule
+Change & Recommended\\
+\midrule
+$\le0.1\,w_0$ & Keep the old hologram.\\
+$0.1$--$0.2\,w_0$ & Keep it if $8\,\%$ less light is acceptable; else warm start.\\
+$0.2$--$0.5\,w_0$ & Warm start, $1000$ steps (gentle for $\ge3$ ions up to $0.3\,w_0$, hotter otherwise).\\
+$0.5$--$1\,w_0$ & Cold solve, or hotter warm start if $2\times$ is acceptable.\\
+$>1\,w_0$ & Cold solve.\\
+scan & Chain of warm starts, $\le0.1$--$0.3\,w_0$ per step.\\
+\bottomrule
+\end{tabular}}
+
+\smallskip
+{\small Useful: a cache with a position tolerance; scans and drift tracking. Not useful: real-time or sub-$0.5\,$s updates. Neither is in the library or server yet.}
+\end{column}
+\end{columns}
+\end{frame}
+
+\renewcommand{\chap}{Part V: Updating a hologram when ions move}
+\begin{frame}{A flaw in the refinement on uneven chains, and its fix}
+\begin{columns}[T]
+\begin{column}{0.5\textwidth}
+\begin{itemize}\setlength{\itemsep}{3pt}\small
+\item $U$ in the refinement objective is a mean over each addressed disc's grid points. The fine pitch put every ion of the \emph{even} chain on a grid point.
+\item Any other positions: discs sampled differently ($141$ vs $148$ points), equal spots look a few per cent unequal, and the refinement gave up the nulls to "fix" it.
+\item Uneven chains: $\Cmax$ $\ee{2}{-6}$ to $\ee{5}{-5}$ instead of below $10^{-6}$. Real chains are not evenly spaced.
+\item \textbf{Fix} (14 December): weight each disc by its own ideal mean intensity.
+\end{itemize}
+\end{column}
+\begin{column}{0.48\textwidth}
+{\scriptsize\setlength{\tabcolsep}{3pt}\begin{tabular}{@{}lccc@{}}
+\toprule
+Chain (\code{3\_of\_9}) & before & after & $U$ off\\
+\midrule
+even & $\ee{8.0}{-7}$ & $\ee{8.2}{-7}$ & $\ee{1.1}{-7}$\\
+one ion $0.3\,w_0$ & $\ee{4.8}{-5}$ & $\ee{1.4}{-6}$ & $\ee{1.7}{-7}$\\
+one ion $0.05\,w_0$ & $\ee{3.2}{-5}$ & $\ee{6.6}{-7}$ & $\ee{1.2}{-7}$\\
+stretched $2\,\%$ & $\ee{4.0}{-5}$ & $\ee{6.6}{-7}$ & $\ee{1.1}{-7}$\\
+shift half spacing & $\ee{2.1}{-5}$ & $\ee{9.9}{-7}$ & $\ee{9.5}{-8}$\\
+\bottomrule
+\end{tabular}}
+
+\smallskip
+\caut{With the uniformity term off, $\Cmax$ was $4$--$12\times$ lower in all eighteen checked cases, uniformity unchanged. Tested only there; the default is unchanged.}
+\end{column}
+\end{columns}
+\end{frame}
+
+\renewcommand{\chap}{Part V: Faster main loops}
+\begin{frame}{Faster main loops: where one step's time goes}
+\begin{columns}[T]
+\begin{column}{0.5\textwidth}
+\textbf{Profile of \code{v2\_fast}} (\code{3\_of\_9}, $0.675\,$ms/step)
+
+\smallskip
+{\small\begin{tabular}{@{}lr@{}}
+\toprule
+Part of the step & $\mu$s\\
+\midrule
+Fused update kernel & 322\\
+Two large half-precision products & 153\\
+Two small products & 64\\
+About 50 small kernels & $\sim$100\\
+\bottomrule
+\end{tabular}}
+
+\smallskip
+{\small Each large piece is near a hardware limit (update kernel at memory bandwidth; forward product at $92\,\%$ of fp16 peak).}
+\end{column}
+\begin{column}{0.48\textwidth}
+\textbf{The graph loop} (\code{\_graph})
+\begin{itemize}\setlength{\itemsep}{2pt}\small
+\item $32$ instead of $44$ bytes per mirror; TF32 small products; fp16 scale chosen on the GPU.
+\item The whole step is one CUDA graph: $\approx0.56\,$ms/step.
+\item Hologram: about $1.2\,$s (\code{v2\_fast}) and $2.0\,$s (\code{v2\_deep}), instead of $1.5$ and $2.5\,$s.
+\end{itemize}
+\smallskip
+{\small Study with Claude, 18 December 2026; server model ($1600\times1960$, double pass). Not yet run on the DMD.}
+\end{column}
+\end{columns}
+\end{frame}
+
+\renewcommand{\chap}{Part V: Faster main loops}
+\begin{frame}{Most mirrors stop mattering early}
+\begin{center}
+{\small\begin{tabular}{@{}lcccccccc@{}}
+\toprule
+Step (of 2000) & 0 & 100 & 300 & 500 & 800 & 1000 & 1300 & 1600\\
+\midrule
+Not yet saturated ($|\theta/T|<9$) & $100\,\%$ & $25\,\%$ & $12\,\%$ & $6.6\,\%$ & $3.1\,\%$ & $0.85\,\%$ & $0.06\,\%$ & $0.01\,\%$\\
+\bottomrule
+\end{tabular}}
+\end{center}
+\vspace{6pt}
+\begin{itemize}\setlength{\itemsep}{4pt}
+\item For $|\theta/T|\gtrsim9$ the sigmoid is flat: the mirror is already on or off as far as the field is concerned, and since $T$ only falls, it stays there.
+\item After a twentieth of the steps, three quarters of the $3.1$ million mirrors no longer change the field, yet the dense loop reads and writes all of them every step.
+\end{itemize}
+\vspace{4pt}
+\intu{Like re-checking a finished crossword square by square at every new clue. Where it stops: a mirror that saturates in the wrong direction could in principle be pulled back by Adam in the dense loop, but not once it is frozen. The quality comparison tests whether that matters.}
+\end{frame}
+
+\renewcommand{\chap}{Part V: Faster main loops}
+\begin{frame}{The active-set loop (\code{\_active})}
+\begin{enumerate}\setlength{\itemsep}{4pt}\small
+\item \textbf{Active list.} A mirror with $|\theta/T|>9$ is frozen at its binary value for good; the list is filtered at 17 fixed steps. Thresholds 16, 12, 9, 6 gave the same $\Cmax$; 4 and 3 were clearly worse.
+\item \textbf{Gradient by interpolation.} The back-propagated field contains only the frequencies of the zoom window: band-limited. Computed on a coarse $305\times372$ grid, interpolated to each active mirror with a $6\times6$ least-squares kernel; error $\ee{3.4}{-5}$ of the maximum, below the fp16 rounding of the dense loop.
+\item \textbf{Forward field.} Dense half-precision product while more than $6\,\%$ are active; below that, the frozen field plus an exact sum over the active mirrors.
+\item \textbf{Loss gradient} in five small kernels instead of about 25.
+\item \textbf{Schedule on the GPU}: one CUDA-graph replay per step.
+\end{enumerate}
+\vspace{4pt}
+{\small Per step: $0.5\,$ms while all are active $\to0.2\,$ms near step 250 $\to0.07\,$ms after step 1000. Main loop: $0.29$--$0.31\,$s instead of $1.06$--$1.12\,$s (\code{v2\_fast} settings).}
+\end{frame}
+
+\renewcommand{\chap}{Part V: Faster main loops}
+\begin{frame}{Faster loops: time and quality}
+{\footnotesize\begin{tabular}{@{}llcc@{}}
+\toprule
+Solver & Loop & Time (s), 1 / 2 / 3 / 5 of 9 & Median $\Cmax$, 1 / 2 / 3 / 5 of 9 (5 seeds)\\
+\midrule
+\code{v2\_fast} & default & 1.48 / 1.42 / 1.51 / 1.49 & $\ee{5.0}{-8}$ / $\ee{4.5}{-7}$ / $\ee{5.8}{-7}$ / $\ee{8.3}{-7}$\\
+ & graph & 1.22 / 1.17 / 1.20 / 1.20 & $\ee{3.8}{-8}$ / $\ee{4.9}{-7}$ / $\ee{8.0}{-7}$ / $\ee{8.8}{-7}$\\
+ & active & 0.46 / 0.35 / 0.37 / 0.40 & $\ee{6.1}{-8}$ / $\ee{5.2}{-7}$ / $\ee{1.05}{-6}$ / $\ee{8.8}{-7}$\\
+\midrule
+\code{v2\_deep} & default & 2.46 / 2.48 / 2.51 / 2.49 & $\ee{2.2}{-8}$ / $\ee{2.2}{-7}$ / $\ee{4.05}{-7}$ / $\ee{3.4}{-7}$\\
+ & graph & 2.00 / 1.99 / 2.02 / 2.03 & $\ee{2.3}{-8}$ / $\ee{2.2}{-7}$ / $\ee{3.6}{-7}$ / $\ee{3.1}{-7}$\\
+ & active & 0.66 / 0.53 / 0.56 / 0.60 & $\ee{3.1}{-8}$ / $\ee{2.5}{-7}$ / $\ee{5.0}{-7}$ / $\ee{3.2}{-7}$\\
+\bottomrule
+\end{tabular}}
+\vspace{4pt}
+\begin{itemize}\setlength{\itemsep}{2pt}\small
+\item Fifteen seeds on \code{3\_of\_9}: \code{v2\_fast} median $\ee{5.8}{-7}$ (default) $\to\ee{7.4}{-7}$ (graph) $\to\ee{8.7}{-7}$ (active); \code{v2\_deep} $\ee{3.6}{-7}\to\ee{4.0}{-7}$ (graph $\to$ active). Ranges overlap.
+\item Equal on most cases; a possibly real loss on \code{3\_of\_9}. Uniformity and power unchanged.
+\item \textbf{The default methods are bit-identical} to before (SHA-256 of every frame).
+\item \code{v2\_deep\_active} ($0.53$--$0.66\,$s) beats the default \code{v2\_fast} ($1.4$--$1.5\,$s) in every case.
+\end{itemize}
+\end{frame}
+
+\renewcommand{\chap}{Part V: Choosing a method}
+\begin{frame}{Choosing a method}
+{\scriptsize\begin{tabularx}{\textwidth}{@{}lcc>{\raggedright\arraybackslash}X@{}}
+\toprule
+Method & Time (s) & $\Cmax$ (1 to 5 of 9) & Use when\\
+\midrule
+\code{simple} & 0.02 & $\ee{7}{-3}$ to $1$ & never for addressing; quick alignment only\\
+\code{random} & 0.02 & $\ee{1.0}{-5}$ to $\ee{2.1}{-4}$ & a pattern is needed at once and $10^{-5}$--$10^{-4}$ is acceptable\\
+\code{ifta} & 1.7 & $\ee{2.5}{-6}$ to $\ee{2.4}{-5}$ & continuity with earlier work is required\\
+\code{gradient} & 0.5 & $\ee{1.1}{-6}$ to $\ee{1.3}{-5}$ & ion positions not known or not fixed (whole window kept clean)\\
+\code{callum} & 12.6 & $\ee{6.4}{-7}$ to $\ee{1.6}{-5}$ & reference to the earlier prototype only\\
+\code{unified\_v2} & 2.5--2.9 & $\ee{8.7}{-8}$ to $\ee{2.0}{-6}$ & ion sites known, no CUDA GPU\\
+\code{v2\_fast} & 1.5 & $\ee{3.9}{-8}$ to $\ee{1.0}{-6}$ & ion sites known; the standard choice\\
+\code{v2\_deep} & 2.5 & $\ee{2.4}{-8}$ to $\ee{4.2}{-7}$ & ion sites known, lowest crosstalk wanted\\
+\code{v2\_fast\_active} & 0.35--0.46 & $\ee{6.1}{-8}$ to $\ee{1.05}{-6}$ & time matters most; not yet tested on the DMD\\
+\code{v2\_deep\_active} & 0.53--0.66 & $\ee{3.1}{-8}$ to $\ee{5.0}{-7}$ & better than \code{v2\_fast} in less than half the time; not yet tested on the DMD\\
+\bottomrule
+\end{tabularx}}
+\vspace{4pt}
+{\small \textbf{Locating the ions}: no dark sites, positions change each step $\Rightarrow$ \code{gradient}. \textbf{Addressing a known chain}: \code{v2\_fast} by default, \code{v2\_deep} when an extra second is affordable, \code{v2\_deep\_active} when time matters.}
+\end{frame}
+
+\renewcommand{\chap}{Part V: Choosing a method}
+\begin{frame}{Use through the DMD server}
+\code{compute\_hologram(positions, beam\_waist=15e-6, method="random", N=None, r=10, double\_pass=False, packed=True, s=None)}
+\vspace{4pt}
+
+{\small\begin{tabular}{@{}l>{\raggedright\arraybackslash}p{5.6cm}l@{}}
+\toprule
+\code{method} & Parameters used & Defaults\\
+\midrule
+\code{random} & \code{r} & $r=10$\\
+\code{ifta} & \code{N}, \code{s} & $N=2000$, $s=1.0$\\
+\code{gradient} & \code{N}, \code{s} & $N=500$, $s=1.3$\\
+\code{v2\_*} and variants & all ion sites, via \code{set\_ion\_sites(sites)} & as in the solver table\\
+\bottomrule
+\end{tabular}}
+\vspace{4pt}
+\begin{itemize}\setlength{\itemsep}{2pt}\small
+\item Default method \code{random}, default waist $15\um$. For a $1\um$ waist at the Bloodstone ions: \code{beam\_waist=16.854e-6}.
+\item \code{ifta} default $s=1.0$ is historical; $s=1.3$ delivers $1.69\times$ the power.
+\item Since 14 December: always the double-pass frame on a $1600\times1960$ model; \code{v2\_fast} about $1.5\,$s, \code{v2\_deep} about $2.5\,$s; first call adds about $1\,$s of GPU set-up.
+\item The server currently uses unit illumination amplitude.
+\end{itemize}
+\end{frame}
+
+\renewcommand{\chap}{Part V: Limitations and summary}
+\begin{frame}{Limitations: the model}
+Scalar, paraxial Fourier model of ideal on/off mirrors with measured amplitude and phase. Absent, and expected to add light at the dark sites on the bench:
+\begin{itemize}\setlength{\itemsep}{4pt}
+\item Light from \textbf{off mirrors}, mirror gaps and edges, and scatter. It does not pass through the hologram and is not cancelled.
+\item \textbf{Calibration-map errors}: $10^{-7}$ in intensity is a residual field of $3\times10^{-4}$ of the peak amplitude.
+\item \textbf{The optics after IP1}: relay aberrations only as far as they are in the measured maps; no relay scatter or ghosts.
+\item Mirror tilt and flatness variations; pattern-dependent efficiency beyond the scalar model.
+\end{itemize}
+\vspace{4pt}
+\caut{Published camera measurements with IFTA: $10^{-4}$ (Shih) and $10^{-5}$ (Mahato and Islam). The simulated IFTA values here are $10^{-6}$--$10^{-5}$. That gap shows how much came from effects outside the model, and cautions against expecting the simulated $10^{-7}$ on the bench without further work.}
+\end{frame}
+
+\renewcommand{\chap}{Part V: Limitations and summary}
+\begin{frame}{Limitations: the evidence and the software}
+\begin{columns}[T]
+\begin{column}{0.48\textwidth}
+\textbf{The evidence}
+\begin{itemize}\setlength{\itemsep}{3pt}\small
+\item One apparatus, one data set; chains of nine and twenty; four addressing patterns each.
+\item Twenty-ion results from a prototype; $5\,\%$ non-uniformity.
+\item The contributions of the individual ingredients not separated at $N=2000$.
+\item $\Cmax$ is a disc average; an ion samples a much smaller region. A metric matched to the ion wave packet has not been used.
+\end{itemize}
+\end{column}
+\begin{column}{0.5\textwidth}
+\textbf{Open items in the software}
+\begin{itemize}\setlength{\itemsep}{3pt}\small
+\item Server: unit amplitude, and a different phase sign convention; reconcile against a measurement.
+\item Sub-second solves exist (\code{\_active}) but are compared only in simulation on nine ions, and are slightly worse on one case.
+\item No cheap update for moved ions; the tolerance cache and warm start exist only in benchmark scripts.
+\item The uniformity term of the refinement may cost $4$--$12\times$ in $\Cmax$; examined in one check only.
+\end{itemize}
+\end{column}
+\end{columns}
+\end{frame}
+
+\renewcommand{\chap}{Part V: Limitations and summary}
+\begin{frame}{A verification sequence}
+\begin{enumerate}\setlength{\itemsep}{8pt}
+\item \textbf{Camera in an image plane, high dynamic range.} Compare IFTA, \code{gradient} and \code{v2\_deep} patterns for the same target. Tests the model up to that plane and shows the stray-light floor.
+\item \textbf{Shifted and perturbed patterns.} Check that the ranking of methods survives small changes of position and a recalibration of the maps.
+\item \textbf{Ion as detector.} Scattering rate of an ion at a dark site relative to an addressed site (as in Motlakunta \emph{et al.}). Only this measurement contains the complete optical path.
+\item If the measured crosstalk is limited by the model and not by stray light, \textbf{correct the model with the measurements} (camera-in-the-loop calibration). Not yet attempted.
+\end{enumerate}
+\end{frame}
+
+\renewcommand{\chap}{Part V: Limitations and summary}
+\begin{frame}{Summary}
+\begin{itemize}\setlength{\itemsep}{6pt}
+\item A binary hologram is a problem of \textbf{placing an unavoidable error where it does no harm}.
+\item IFTA does this for a window by alternating projections.
+\item Annealed gradient descent on an explicit loss does the same three times faster, and makes the definition of ``harm'' a design choice.
+\item Defining harm by the ion sites, choosing the spot phases, and polishing with exact single-mirror flips lowers the simulated worst-case crosstalk on the nine-ion benchmark from $10^{-6}$--$10^{-5}$ (IFTA) to $2\times10^{-8}$--$4\times10^{-7}$ (\code{v2\_deep}, medians), and triples the power delivered to five ions.
+\item The active-set loop brings that quality to about $0.4$--$0.6\,$s, equal on most cases.
+\end{itemize}
+\vspace{6pt}
+\keybox{The open question}{Whether the bench follows the simulation. The verification sequence is the way to answer it.}
+\end{frame}
+
+\end{document}

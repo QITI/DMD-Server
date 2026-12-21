@@ -1,0 +1,294 @@
+%% SLIDE
+%% CHAPTER: Part V: Nine ions, all methods
+\begin{frame}{Nine ions: all methods, single runs}
+{\footnotesize\setlength{\tabcolsep}{3.5pt}\begin{tabular}{@{}lc cc cc cc cc@{}}
+\toprule
+ & & \multicolumn{2}{c}{\code{1\_of\_9}} & \multicolumn{2}{c}{\code{2\_of\_9}} & \multicolumn{2}{c}{\code{3\_of\_9}} & \multicolumn{2}{c}{\code{5\_of\_9}}\\
+\cmidrule(lr){3-4}\cmidrule(lr){5-6}\cmidrule(lr){7-8}\cmidrule(l){9-10}
+Method & Time (s) & $\eta$ (\%) & $\Cmax$ & $\eta$ & $\Cmax$ & $\eta$ & $\Cmax$ & $\eta$ & $\Cmax$\\
+\midrule
+\code{simple} & 0.02 & 0.256 & $\ee{7.0}{-3}$ & 0.110 & $0.12$ & 0.026 & $1.0$ & 0.030 & $0.50$\\
+\code{random} & 0.02 & 0.341 & $\ee{1.0}{-5}$ & 0.206 & $\ee{3.1}{-5}$ & 0.136 & $\ee{8.1}{-5}$ & 0.082 & $\ee{2.1}{-4}$\\
+\code{ifta}, $s=1.0$ & 1.68 & 0.212 & $\ee{1.9}{-6}$ & 0.128 & $\ee{5.4}{-6}$ & 0.085 & $\ee{1.7}{-5}$ & 0.051 & $\ee{4.1}{-5}$\\
+\code{ifta}, $s=1.3$ & 1.68 & 0.358 & $\ee{2.5}{-6}$ & 0.216 & $\ee{3.6}{-6}$ & 0.144 & $\ee{8.4}{-6}$ & 0.086 & $\ee{2.4}{-5}$\\
+\code{gradient} & 0.52 & 0.358 & $\ee{1.1}{-6}$ & 0.216 & $\ee{4.0}{-6}$ & 0.144 & $\ee{9.9}{-6}$ & 0.086 & $\ee{1.3}{-5}$\\
+\code{callum} & 12.6--13.8 & 0.343 & $\ee{6.4}{-7}$ & 0.209 & $\ee{5.3}{-6}$ & 0.140 & $\ee{1.4}{-5}$ & 0.086 & $\ee{1.6}{-5}$\\
+\midrule
+\code{unified\_v2} & 2.65--3.02 & 0.358 & $\ee{1.6}{-7}$ & 0.215 & $\ee{4.0}{-7}$ & 0.179 & $\ee{1.3}{-6}$ & 0.255 & $\ee{1.3}{-6}$\\
+\code{v2\_fast} & 1.44--1.49 & 0.358 & $\ee{6.5}{-8}$ & 0.216 & $\ee{4.2}{-7}$ & 0.179 & $\ee{1.1}{-6}$ & 0.255 & $\ee{2.4}{-6}$\\
+\code{v2\_deep} & 2.44--2.49 & 0.358 & $\ee{7.8}{-8}$ & 0.215 & $\ee{2.0}{-7}$ & 0.179 & $\ee{3.5}{-7}$ & 0.255 & $\ee{5.0}{-7}$\\
+\bottomrule
+\end{tabular}}
+\vspace{4pt}
+\begin{itemize}\setlength{\itemsep}{2pt}\small
+\item Direct methods: not for low crosstalk. Window methods comparable; \code{gradient} three times faster.
+\item Ion-aware solvers: about \textbf{one order of magnitude} below IFTA at equal $s$ (\code{v2\_deep}: $32$, $18$, $24$, $47\times$).
+\item Optimized phases triple the power for five spots. Single runs do not rank the best solvers reliably.
+\end{itemize}
+\end{frame}
+%% SAY
+Part five: simulated performance. This table gives the default, deterministic solve of every method on the nine-ion benchmark. Read it from top to bottom. The direct methods are not suitable for low crosstalk: simple fails outright for more than one spot, and random sits at its noise floor of ten to the minus five to ten to the minus four. The two window methods are comparable in crosstalk, and gradient is three times faster. Raising the target scale of I F T A from one to one point three raises the delivered power by exactly the expected factor, one point six nine, which is one point three squared. Below the line, the ion-aware solvers lower the crosstalk by roughly an order of magnitude compared with I F T A at the same scale. For v two deep the factors are thirty two, eighteen, twenty four and forty seven on the four cases. With optimized phases, the power for five spots triples. And one warning in the table itself: single runs do not rank the best solvers reliably. Here v two fast looks worse than unified v two on five of nine, and v two deep looks slightly worse than v two fast on one of nine. The medians on the next slides reverse both orderings.
+
+%% SLIDE
+\begin{frame}{What the patterns look like (\code{3\_of\_9}, single runs)}
+\begin{center}
+\includegraphics[width=\textwidth]{ion_chain_comparison_3of9.png}
+\end{center}
+{\small Left: intensity at the ions, log scale. Right: along the chain; dashed lines are ion positions, shaded bands the one-waist discs at the dark ions.}
+\end{frame}
+%% SAY
+This figure shows case three of nine. On the left, the intensity around the ions on a logarithmic colour scale, for I F T A, the callum prototype, the gradient method, and unified v two, labelled Unified Best. All four place three bright spots in the right places; the difference is entirely in the dark background, at the level of ten to the minus five to ten to the minus seven. On the right is the intensity along the chain axis, with the ion positions marked by dashed lines and the discs around the dark ions shaded. The green curve, the ion-aware solver, sits lowest across the dark sites. Notice the purple callum curve: it shows dark notches exactly at the site centres, inside a brighter background. That is the signature of its loss, an overlap restricted to discs at the sites, which cares little about where a small error sits.
+
+%% SLIDE
+%% CHAPTER: Part V: The best solvers by medians
+\begin{frame}{The best solvers compared by medians}
+{\footnotesize\begin{tabular}{@{}llccccc@{}}
+\toprule
+Case & Solver & Time (s) & $\eta$ (\%) & $\Cmax$ median [IQR] & Shifted grid & 1D centre\\
+\midrule
+\code{1\_of\_9} & \code{unified\_v2} & 2.54 & 0.3577 & $\ee{8.7}{-8}$ [$8.2$--$13$] & $\ee{8.8}{-8}$ & $\ee{4.5}{-8}$\\
+ & \code{v2\_fast} & 1.49 & 0.3577 & $\ee{3.9}{-8}$ [$3.0$--$5.4$] & $\ee{3.8}{-8}$ & $\ee{6.9}{-9}$\\
+ & \code{v2\_deep} & 2.46 & 0.3576 & $\ee{2.4}{-8}$ [$2.3$--$3.0$] & $\ee{2.3}{-8}$ & $\ee{5.9}{-9}$\\
+\midrule
+\code{2\_of\_9} & \code{unified\_v2} & 2.76 & 0.2154 & $\ee{4.8}{-7}$ [$4.7$--$17$] & $\ee{4.7}{-7}$ & $\ee{2.9}{-7}$\\
+ & \code{v2\_fast} & 1.43 & 0.2156 & $\ee{4.6}{-7}$ [$4.2$--$5.2$] & $\ee{4.6}{-7}$ & $\ee{4.1}{-7}$\\
+ & \code{v2\_deep} & 2.44 & 0.2154 & $\ee{2.4}{-7}$ [$2.1$--$2.5$] & $\ee{2.3}{-7}$ & $\ee{1.9}{-7}$\\
+\midrule
+\code{3\_of\_9} & \code{unified\_v2} & 2.91 & 0.1791 & $\ee{2.0}{-6}$ [$1.7$--$3.5$] & $\ee{2.0}{-6}$ & $\ee{1.0}{-6}$\\
+ & \code{v2\_fast} & 1.46 & 0.1791 & $\ee{8.5}{-7}$ [$8.2$--$9.1$] & $\ee{8.5}{-7}$ & $\ee{9.9}{-7}$\\
+ & \code{v2\_deep} & 2.47 & 0.1790 & $\ee{4.2}{-7}$ [$4.1$--$4.3$] & $\ee{4.1}{-7}$ & $\ee{3.7}{-7}$\\
+\midrule
+\code{5\_of\_9} & \code{unified\_v2} & 2.85 & 0.2553 & $\ee{1.3}{-6}$ [$1.2$--$1.3$] & $\ee{1.3}{-6}$ & $\ee{4.8}{-7}$\\
+ & \code{v2\_fast} & 1.46 & 0.2553 & $\ee{1.0}{-6}$ [$0.85$--$1.7$] & $\ee{1.0}{-6}$ & $\ee{5.4}{-7}$\\
+ & \code{v2\_deep} & 2.47 & 0.2550 & $\ee{4.0}{-7}$ [$3.1$--$4.9$] & $\ee{3.9}{-7}$ & $\ee{3.6}{-7}$\\
+\bottomrule
+\end{tabular}}
+
+{\tiny IQR in the same power of ten as the median. Medians over the default solve and five with perturbed starts (\code{unified\_v2}: five perturbed only).}
+\end{frame}
+%% SAY
+Here are the three best solvers compared properly, by the median over six solves with slightly perturbed starts, with the interquartile range, the value on the half-sample-shifted grid, and the one-dimensional centre value. The headline numbers: v two fast reaches medians between about four times ten to the minus eight for one addressed ion and one times ten to the minus six for five, in about one and a half seconds. V two deep reaches two point four times ten to the minus eight to four point two times ten to the minus seven, in about two and a half seconds. Compare that with I F T A at two point five times ten to the minus six to two point four times ten to the minus five. Delivered power is identical across the three solvers to the third digit, because it is set by the target scale and the phases, not by the solver.
+
+%% SLIDE
+\begin{frame}{Reading the medians, and what determines the quality}
+\begin{columns}[T]
+\begin{column}{0.49\textwidth}
+\textbf{Reading}
+\begin{itemize}\setlength{\itemsep}{3pt}\small
+\item \code{v2\_fast} beats \code{unified\_v2} in all four cases, at half the time.
+\item \code{v2\_deep} is at least as good as \code{unified\_v2} everywhere, in slightly less time; $3.2$--$4.8\times$ lower for three and five ions; $20$--$60\times$ below IFTA.
+\item Shifted grid within $4\,\%$: the refinement is not fitting the sample points.
+\item Spread is large, sometimes bimodal: \code{unified\_v2} on \code{2\_of\_9} with ten more starts gave a median of $\ee{1.4}{-6}$, not $\ee{4.8}{-7}$.
+\end{itemize}
+\end{column}
+\begin{column}{0.49\textwidth}
+\textbf{What determines quality}
+\begin{itemize}\setlength{\itemsep}{3pt}\small
+\item \textbf{Iterations are the main lever}: $N=2000\to3000$ halved the median; saturates beyond $3500$.
+\item Shorter runs cost quality ($N=1400$: $\ee{1.4}{-6}$, $\ee{1.8}{-6}$); no schedule did better than the geometric one.
+\item Reduced precision does not set a floor: different local optima, within the spread.
+\item Fragile at $5\times10^{-7}$: a rounding-only change moved one median from $\ee{4.8}{-7}$ to $\ee{7.1}{-7}$.
+\end{itemize}
+\end{column}
+\end{columns}
+\end{frame}
+%% SAY
+How to read it. V two fast has a lower median than unified v two in all four cases, at about half the time. V two deep is at least as good as unified v two in every quantity and case, in slightly less time, and its median is three to five times lower for three and five addressed ions, and twenty to sixty times below the I F T A single runs. The values on the shifted grid agree within four percent, so the refinement is not simply fitting the sample points it optimizes on. The spread between solves is large and sometimes bimodal: a solve lands in one of a few distinct local optima. For unified v two on two of nine, ten further starts moved its median from four point eight times ten to the minus seven to one point four times ten to the minus six. On the right, what determines quality. Iterations are the main lever: going from two thousand to three thousand steps roughly halved the median, and the gain saturates beyond three thousand five hundred, which is why v two deep uses that number. Shorter runs cost quality, and no alternative schedule did better. Reduced precision does not set a floor. And the result is fragile at the five times ten to the minus seven level: a change that alters only rounding moved one median by half.
+
+%% SLIDE
+\begin{frame}{IFTA, \code{unified\_v2}, \code{v2\_fast}, \code{v2\_deep} (\code{3\_of\_9})}
+\begin{center}
+\includegraphics[width=\textwidth]{ion_chain_v2_fast_3of9.png}
+\end{center}
+{\small The \code{v2\_fast} and \code{v2\_deep} panels show perturbed-start solves close to their medians ($\ee{8.7}{-7}$, $\ee{4.2}{-7}$).}
+\end{frame}
+%% SAY
+The same case, three of nine, for I F T A and the three ion-aware solvers. The v two fast and v two deep panels show solves whose crosstalk is close to their respective medians, rather than the default run. Along the chain on the right, you can see the dark sites pushed from the ten to the minus five level of I F T A down towards ten to the minus seven, while the three addressed spots are unchanged. The improvement is in the darkness, not in the brightness.
+
+%% SLIDE
+%% CHAPTER: Part V: Twenty ions, repeatability, drift
+\begin{frame}{Twenty ions: target scale and spot phases}
+\begin{columns}[T]
+\begin{column}{0.56\textwidth}
+{\scriptsize\setlength{\tabcolsep}{3pt}\begin{tabular}{@{}lc cc cc c@{}}
+\toprule
+ & & \multicolumn{2}{c}{Equal phases} & \multicolumn{2}{c}{Optimized} & \\
+\cmidrule(lr){3-4}\cmidrule(lr){5-6}
+Addr. & $s$ & $\eta$ & $\Cmax$ & $\eta$ & $\Cmax$ & ratio\\
+\midrule
+1 of 20 & 1.0 & 0.2097 & $\ee{9.6}{-6}$ & & & \\
+ & 1.3 & 0.3660 & $\ee{3.2}{-6}$ & & & \\
+ & 1.5 & 0.4853 & $\ee{2.5}{-6}$ & & & \\
+5 of 20 & 1.3 & 0.0866 & $\ee{9.7}{-6}$ & 0.2561 & $\ee{1.1}{-5}$ & 2.96\\
+10 of 20 & 1.3 & 0.0432 & $\ee{1.9}{-5}$ & 0.2531 & $\ee{2.4}{-6}$ & 5.86\\
+16 of 20 & 1.3 & 0.0271 & $\ee{2.1}{-5}$ & 0.2677 & $\ee{1.1}{-5}$ & 9.88\\
+ & 1.5 & 0.0363 & $\ee{1.4}{-5}$ & 0.3610 & $\ee{4.3}{-6}$ & 9.94\\
+\bottomrule
+\end{tabular}}
+\end{column}
+\begin{column}{0.42\textwidth}
+\begin{itemize}\setlength{\itemsep}{3pt}\small
+\item $N=500$ prototype: absolute crosstalk not comparable with nine ions.
+\item One ion: power follows $s^2$ up to $1.5$.
+\item Optimized phases keep the total near $0.25$--$0.27\,\%$ for 5, 10, 16 ions: gain $3.0$, $5.9$, $9.9$ at equal $s$.
+\item Earlier ``13 times'' compared different $s$.
+\item $U\approx0.05$ on twenty ions (vs $10^{-3}$ on nine): cause not established.
+\end{itemize}
+\end{column}
+\end{columns}
+\end{frame}
+%% SAY
+Twenty ions. This scaling study used a five-hundred-step prototype, so its absolute crosstalk values are those of a short anneal and not comparable with the nine-ion medians. The point is the dependence on target scale and on phases. For a single addressed ion, the delivered power follows s squared closely up to one point five, and the crosstalk falls with s in that range. With equal phases, the total power collapses as more ions are addressed: from zero point three seven percent for one to zero point zero three percent for sixteen. With optimized phases it stays near a quarter of a percent for five, ten and sixteen ions, a gain of three, six and ten times at equal scale. A gain of thirteen times quoted earlier compared different target scales, and has been corrected. Two open points: the spot non-uniformity is about five percent on twenty ions, against a tenth of a percent on nine, and its cause has not been established. A separate check of the production loop on twenty ions found and fixed an overflow of the half-precision range, which now raises an error instead of silently degrading the pattern.
+
+%% SLIDE
+\begin{frame}{Repeatability and sensitivity to wavefront drift}
+\begin{columns}[T]
+\begin{column}{0.47\textwidth}
+\textbf{Starting point}
+\begin{itemize}\setlength{\itemsep}{2pt}\small
+\item Power and uniformity reproducible to a fraction of a per cent; crosstalk varies by tens of per cent between perturbed starts.
+\item Practical: run several perturbed solves and keep the best, then confirm by measurement, since the model is not the apparatus.
+\end{itemize}
+\textbf{Robust training} (nominal plus four perturbed wavefronts): better 95th percentile in three of four settings, worse in one, $4.3\,$s. Not adopted.
+\end{column}
+\begin{column}{0.51\textwidth}
+\textbf{Simulated low-order drift} (tip, tilt, defocus, astigmatism; 50 draws)
+
+\smallskip
+{\scriptsize\setlength{\tabcolsep}{2.5pt}\begin{tabular}{@{}llccc@{}}
+\toprule
+Case & Solver & none & $0.05\lambda$ & $0.10\lambda$\\
+\midrule
+\code{3\_of\_9} & \code{v2\_fast} & $\ee{8.40}{-7}$ & $\ee{8.48}{-7}$ & $\ee{8.74}{-7}$\\
+ & \code{v2\_deep} & $\ee{4.22}{-7}$ & $\ee{4.28}{-7}$ & $\ee{4.45}{-7}$\\
+\code{5\_of\_9} & \code{v2\_fast} & $\ee{9.98}{-7}$ & $\ee{1.01}{-6}$ & $\ee{1.07}{-6}$\\
+ & \code{v2\_deep} & $\ee{3.36}{-7}$ & $\ee{3.36}{-7}$ & $\ee{3.52}{-7}$\\
+\bottomrule
+\end{tabular}}
+
+\smallskip
+{\small At $0.1\lambda$ RMS: medians up $4$--$13\,\%$, 95th percentiles within $30\,\%$. Not covered: fine-scale errors, amplitude or pointing changes.}
+\end{column}
+\end{columns}
+\end{frame}
+%% SAY
+How repeatable are the results, and how sensitive to a drifting wavefront? Delivered power and uniformity reproduce to a fraction of a percent between perturbed starts, while the crosstalk varies by tens of percent. So when the lowest crosstalk matters, you can run several perturbed solves and keep the best, but the choice must then be confirmed by a measurement, since the model is not the apparatus. For drift, the simulation added a random mix of low-order aberrations, tip, tilt, defocus and the two astigmatisms, to the wavefront and evaluated the unchanged pattern, fifty draws per amplitude. At a tenth of a wavelength R M S, twice the residual error reported by Shih and colleagues, the medians rise by only four to thirteen percent, and the ranking of the solvers is unchanged. Low-order drift mostly moves and deforms all spots together. The test does not cover fine-scale wavefront errors, amplitude changes or pointing changes. A variant trained on several perturbed wavefronts at once gave a mixed result at six times the cost, so it is not part of the production solvers.
+
+%% SLIDE
+%% CHAPTER: Part V: Updating a hologram when ions move
+\begin{frame}{Updating a hologram when the ions move}
+\keybox{Summary in one sentence}{A solved hologram cannot be nudged cheaply: below about $0.2$ waists the old hologram is still good and nothing needs computing; for larger moves a warm-started solve needs about half the steps of a full solve, so the gain is at most about two.}
+\vspace{4pt}
+\begin{itemize}\setlength{\itemsep}{3pt}\small
+\item Study with Claude (Anthropic), 14--15 December 2026; server model of 14 December ($1600\times1960$, unit amplitude, double-pass phase); \code{v2\_fast}.
+\item Four kinds of change (shift along, shift across, one ion moves, stretch), sizes $0.01$ to $2\,w_0$; five holograms each; $\Cmax$ on a $1.25\um$ grid the solver never sees.
+\item Routes: old hologram unchanged; refinement only; phase ramp; warm start from the stored $\theta$ ($300$, $600$, $1000$ steps; ``gentle'' or ``hotter''); short cold solve ($1000$ steps).
+\end{itemize}
+\vspace{4pt}
+{\small Full solve: $1.63\,$s = geometry $0.17$ + phases $0.04$ + loop $1.38$ + refinement $0.04$.}
+\end{frame}
+%% SAY
+Next, a practical question studied in mid December, with Claude, Anthropic's A I model, writing the benchmark scripts and running the simulations. Once a hologram exists, the positions it is needed for can change a little: the chain drifts relative to the beam, a site is corrected after calibration, or the spacing changes with trap frequency. A full solve takes about one point six seconds. Can the existing solution be moved to nearby positions with much less computation? The test applied four kinds of change, a shift along the chain, a shift across, one addressed ion moving, and a stretch, with sizes from a hundredth of a waist up to two waists, five holograms each, and crosstalk evaluated on a fine grid that the solver never uses. Five routes were compared: keep the old hologram, refine it only, apply a phase ramp, warm-start the annealing from the stored variables, or run a shortened cold solve. The answer, in one sentence: a solved hologram cannot be nudged cheaply. For moves below about two tenths of a waist, the old hologram is still good and nothing needs to be computed. For larger moves, a warm start needs about half the steps of a full solve, so the gain is at most a factor of about two.
+
+%% SLIDE
+\begin{frame}{Result 1: the old hologram tolerates small moves}
+\begin{center}
+\includegraphics[width=\textwidth]{warm_tolerance.png}
+\end{center}
+\begin{itemize}\setlength{\itemsep}{2pt}\small
+\item Nulls unchanged for a common shift up to $0.3\,w_0$ ($\Cmax$ ratio $0.7$--$1.6$): the loss's dark discs ($1.5\,w_0$) are wider than the evaluation discs ($w_0$).
+\item What is lost is light: $\exp(-2\delta^2/w_0^2)$: $99\,\%$ at $0.1\,w_0$, $93\,\%$ at $0.2$, $85\,\%$ at $0.3$, $63\,\%$ at $0.5$, $14\,\%$ at $w_0$.
+\end{itemize}
+\end{frame}
+%% SAY
+First result: when nothing is recomputed, the nulls do not notice a common shift of up to three tenths of a waist. The ratio of crosstalk to that of a new solve stays between zero point seven and one point six. The reason is in the loss: the dark region around each non-addressed ion is a disc of one and a half waists, while C max is evaluated on discs of one waist, so the solver has already made each null wider than needed. What is lost is light on the ion. The spot stays where it was and the ion moves down its Gaussian profile, exactly as the formula predicts: ninety nine percent at a tenth of a waist, ninety three at two tenths, eighty five at three tenths, sixty three at half a waist, and only fourteen percent at a full waist. If only one addressed ion moves, the same loss appears as non-uniformity between the spots.
+
+%% SLIDE
+\begin{frame}{Result 2: a warm start saves about half, not more}
+\begin{center}
+\includegraphics[width=\textwidth]{warm_methods_3_of_9.png}
+\end{center}
+\begin{itemize}\setlength{\itemsep}{2pt}\small
+\item $1000$ warm steps, gentle: equal to a cold solve up to $0.3\,w_0$ (three or five ions), $0.91$ instead of $1.63\,$s; fails at $\ge1\,w_0$.
+\item $1000$ warm steps, hotter: within about $2\times$ of cold up to $1\,w_0$; the safer setting, and better for one or two ions.
+\item $600$ steps: $2$--$3\times$ worse beyond $0.1\,w_0$. Refinement only and the phase ramp do not work.
+\end{itemize}
+\end{frame}
+%% SAY
+Second result, for three of nine. The four panels are the four kinds of change; the dashed grey line is a full cold solve, the red diamonds the old hologram, and the coloured lines the update routes. A thousand warm steps with the gentle setting match a cold solve for changes up to three tenths of a waist, for three or five addressed ions, in zero point nine instead of one point six seconds. But it fails for changes of one waist and more. The hotter setting stays within about a factor of two of a cold solve for every kind of change up to one waist, making it the safer choice, and the better one for one or two addressed ions. Six hundred steps are two to three times worse once the change exceeds a tenth of a waist. At equal time, the warm start beats a shortened cold solve for two or more addressed ions. Refinement alone and the phase ramp do not work: refinement leaves the spots where they were, and the ramp moves the spots but ruins the nulls.
+
+%% SLIDE
+\begin{frame}{Why there is no cheap update}
+\intu{The spots are easy; the noise is the work. The grey-scale hologram for any positions is a formula. The $2000$ steps decide, mirror by mirror, how to round it to on and off so the rounding error avoids the dark ions. That decision is tied to where the carrier fringes fall on the mirror grid. Move the spots and the fringes move: the rounding must be decided again.}
+\vspace{6pt}
+\begin{itemize}\setlength{\itemsep}{4pt}
+\item A shift $\delta$ is a phase ramp; at the edge of a spot's hologram the fringes move by
+\[ \Delta_{\text{fringe}}\approx\frac{4}{2\pi}\cdot\frac{2\delta}{w_0}\approx1.3\,\frac{\delta}{w_0}\ \text{mirrors}. \]
+\item $\delta=0.03\,w_0$: $0.04$ mirror, almost nothing changes. $0.3\,w_0$: $0.4$ mirror, much must be re-rounded. $w_0$: more than one mirror, the old pattern carries no information there.
+\item Two cold solves for positions $0.01\,w_0$ apart differ in more than $10{,}000$ mirrors, yet are equally good: the solutions are many and scattered.
+\end{itemize}
+\end{frame}
+%% SAY
+Why is there no cheap update? Here is the key insight of the study. The spots are easy; the noise is the work. The grey-scale hologram for any positions is just a formula, and every cold solve starts from it. The two thousand steps are spent deciding, mirror by mirror, how to round that pattern to on and off so that the rounding error stays away from the dark ions. That decision is tied to where the fringes of the carrier grating fall on the mirror grid. Move the spots, and the fringes move, so the rounding has to be decided again. The size can be estimated. A shift of the image is a phase ramp across the D M D. At the edge of a spot's hologram, the fringes move by about one point three times the shift in waists, measured in mirrors. A shift of three hundredths of a waist moves them by four hundredths of a mirror, and almost nothing changes. Three tenths of a waist moves them by almost half a mirror, and much must be re-rounded. A full waist moves them by more than a mirror, and the old pattern carries no useful information there. That is exactly the scale seen in the data. There is also no single nearby solution to slide to: two cold solves for positions only a hundredth of a waist apart differ in more than ten thousand mirrors, yet are equally good.
+
+%% SLIDE
+\begin{frame}{Chained updates, and when updating is useful}
+\begin{columns}[T]
+\begin{column}{0.44\textwidth}
+\includegraphics[width=\textwidth]{warm_chain.png}
+
+{\small Twenty updates of $0.1\,w_0$ each: $\Cmax$ stays at or below a cold solve; errors do not accumulate. Spot phases kept to $0.003\,$rad.}
+\end{column}
+\begin{column}{0.54\textwidth}
+{\scriptsize\begin{tabular}{@{}l>{\raggedright\arraybackslash}p{4.3cm}@{}}
+\toprule
+Change & Recommended\\
+\midrule
+$\le0.1\,w_0$ & Keep the old hologram.\\
+$0.1$--$0.2\,w_0$ & Keep it if $8\,\%$ less light is acceptable; else warm start.\\
+$0.2$--$0.5\,w_0$ & Warm start, $1000$ steps (gentle for $\ge3$ ions up to $0.3\,w_0$, hotter otherwise).\\
+$0.5$--$1\,w_0$ & Cold solve, or hotter warm start if $2\times$ is acceptable.\\
+$>1\,w_0$ & Cold solve.\\
+scan & Chain of warm starts, $\le0.1$--$0.3\,w_0$ per step.\\
+\bottomrule
+\end{tabular}}
+
+\smallskip
+{\small Useful: a cache with a position tolerance; scans and drift tracking. Not useful: real-time or sub-$0.5\,$s updates. Neither is in the library or server yet.}
+\end{column}
+\end{columns}
+\end{frame}
+%% SAY
+Large moves can be reached in small steps. Twenty successive updates of a tenth of a waist each, two waists in total, which fails as a single update, keep the crosstalk at or below the level of a cold solve at every step. Errors do not accumulate, and the relative spot phases are preserved. The table condenses the findings into a recommendation. Up to a tenth of a waist: keep the old hologram. Up to two tenths: keep it if eight percent less light is acceptable. Two tenths to half a waist: warm start for a thousand steps. Beyond that: cold solve, and for scans, a chain of small warm starts. So what is useful is a cache with a position tolerance, which returns a stored hologram at once when a request is within about a tenth of a waist, plus chained warm starts for scans and drift tracking at roughly half the cost. What is not useful is the hope of real-time updates. Neither the cache nor the warm start is in the library or server yet; they exist in the benchmark scripts only.
+
+%% SLIDE
+\begin{frame}{A flaw in the refinement on uneven chains, and its fix}
+\begin{columns}[T]
+\begin{column}{0.5\textwidth}
+\begin{itemize}\setlength{\itemsep}{3pt}\small
+\item $U$ in the refinement objective is a mean over each addressed disc's grid points. The fine pitch put every ion of the \emph{even} chain on a grid point.
+\item Any other positions: discs sampled differently ($141$ vs $148$ points), equal spots look a few per cent unequal, and the refinement gave up the nulls to "fix" it.
+\item Uneven chains: $\Cmax$ $\ee{2}{-6}$ to $\ee{5}{-5}$ instead of below $10^{-6}$. Real chains are not evenly spaced.
+\item \textbf{Fix} (14 December): weight each disc by its own ideal mean intensity.
+\end{itemize}
+\end{column}
+\begin{column}{0.48\textwidth}
+{\scriptsize\setlength{\tabcolsep}{3pt}\begin{tabular}{@{}lccc@{}}
+\toprule
+Chain (\code{3\_of\_9}) & before & after & $U$ off\\
+\midrule
+even & $\ee{8.0}{-7}$ & $\ee{8.2}{-7}$ & $\ee{1.1}{-7}$\\
+one ion $0.3\,w_0$ & $\ee{4.8}{-5}$ & $\ee{1.4}{-6}$ & $\ee{1.7}{-7}$\\
+one ion $0.05\,w_0$ & $\ee{3.2}{-5}$ & $\ee{6.6}{-7}$ & $\ee{1.2}{-7}$\\
+stretched $2\,\%$ & $\ee{4.0}{-5}$ & $\ee{6.6}{-7}$ & $\ee{1.1}{-7}$\\
+shift half spacing & $\ee{2.1}{-5}$ & $\ee{9.9}{-7}$ & $\ee{9.5}{-8}$\\
+\bottomrule
+\end{tabular}}
+
+\smallskip
+\caut{With the uniformity term off, $\Cmax$ was $4$--$12\times$ lower in all eighteen checked cases, uniformity unchanged. Tested only there; the default is unchanged.}
+\end{column}
+\end{columns}
+\end{frame}
+%% SAY
+The study exposed something more important than the question it was meant to answer: a flaw in the refinement. The objective contains the non-uniformity of the addressed spots, computed from the mean over each disc's grid points. The fine grid pitch had been chosen so that every ion of the evenly spaced benchmark chain lies exactly on a grid point, so all discs were sampled identically. For any other positions the discs are sampled differently, for example one hundred forty one points against one hundred forty eight, equal spots appear unequal by a few percent, and because the uniformity term is weighted far more heavily than a crosstalk of ten to the minus six, the refinement flipped mirrors to correct this sampling artefact and gave up the nulls in exchange. On uneven chains, v two fast and v two deep returned crosstalk between two times ten to the minus six and five times ten to the minus five, instead of below ten to the minus six. The benchmark never showed it because it uses the even chain, but real ion chains are not evenly spaced. The fix, made on fourteen December, weights each disc by the mean ideal intensity over its own sample points; uneven chains now reach the same level as the even one. One further observation, not yet a recommendation: switching the uniformity term off lowered the crosstalk four to twelve times in all eighteen checked cases, with the uniformity unchanged. That has only been checked in those cases, so the default was not changed.

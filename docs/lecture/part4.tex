@@ -1,0 +1,183 @@
+%% SLIDE
+%% CHAPTER: Part IV: A loss that knows where the ions are
+\begin{frame}{Ion-aware solvers: what changes}
+\begin{itemize}\setlength{\itemsep}{6pt}
+\item Kept from Part III: annealed sigmoid, analytic gradient, Adam, same schedules, deterministic start.
+\item Changed: \textbf{the loss}, \textbf{the phases of the target}, and \textbf{what happens after binarization}.
+\item They need the positions of \emph{all} ions, addressed or not.
+\end{itemize}
+\vspace{6pt}
+\textbf{Regions on the coarse zoom grid} ($128\times128$, $4.25\um$)
+\begin{center}
+\begin{tikzpicture}[x=1mm,y=1mm]
+  \fill[black!4] (0,0) rectangle (120,20);
+  \draw[black!40] (0,0) rectangle (120,20);
+  \foreach \i/\k in {0/0,1/0,2/0,3/1,4/1,5/0,6/1,7/0,8/0}{
+    \pgfmathsetmacro{\x}{12+\i*12}
+    \ifnum\k=1
+      \fill[cGood!30,draw=cGood,thick] (\x,10) circle (4.8);
+      \fill[cGood] (\x,10) circle (0.7);
+    \else
+      \fill[cWarn!18,draw=cWarn,thick] (\x,10) circle (4.5);
+      \fill[black!60] (\x,10) circle (0.7);
+    \fi
+    \node[font=\tiny] at (\x,2.5){\i};
+  }
+  \fill[cGood!30,draw=cGood,thick] (4,-5) circle (1.6);
+  \node[font=\scriptsize,anchor=west] at (7,-5){signal discs, radius $1.6\,w_0$, weight 1};
+  \fill[cWarn!18,draw=cWarn,thick] (54,-5) circle (1.6);
+  \node[font=\scriptsize,anchor=west] at (57,-5){dark discs, $1.5\,w_0$, weight 1};
+  \fill[black!4,draw=black!40] (95.5,-6.5) rectangle (98.5,-3.5);
+  \node[font=\scriptsize,anchor=west] at (100,-5){rest: $0.5$};
+\end{tikzpicture}
+\end{center}
+{\small Drawn for \code{3\_of\_9}: ions 3, 4, 6 addressed.}
+\end{frame}
+%% SAY
+Part four: ion-aware solvers. They keep all the machinery of part three, the annealed sigmoid, the analytic gradient, Adam with the same schedules and the same deterministic start, and change three things: the loss, the phases of the target, and what happens after binarization. They need the positions of all ions, addressed or not. The loss is evaluated on the coarse zoom grid around the chain, and its points are divided into three classes. Signal discs, with a radius of one point six waists, around the addressed ions. Dark discs, radius one point five waists, around the non-addressed ions. Both have weight one. Everything else is background, with weight one half. With our waist and spacing the discs do not overlap; each contains about a hundred and ten to a hundred and twenty five grid points. The figure shows the case three of nine: ions three, four and six in green, the others dark.
+
+%% SLIDE
+\begin{frame}{The ion-site loss}
+\[
+L=\underbrace{\frac{\sum w_{\mathrm c}|g-P|^2}{\sum w_{\mathrm c}|P|^2}}_{\text{fit}}
++\alpha_{\mathrm t}K\underbrace{\Big(\frac1{N_{\mathcal D}}\sum_{\mathcal D}\mathrm{ix}^{q}\Big)^{1/q}}_{\text{dark-site tail}}
++\lambda_uK\underbrace{\frac1M\sum_{k}\Big(\frac{m_k-\bar m}{\bar m}\Big)^2}_{\text{uniformity}}
+\]
+{\small $\alpha_{\mathrm t}=0.3$ ($0.25$ in \code{v2\_deep}), $q=4$, $\lambda_u=0.05$, background $0.5$, $s=1.3$.}
+\begin{itemize}\setlength{\itemsep}{3pt}
+\item \textbf{The tail runs over the dark discs only} (about $450$--$900$ points): it now approximates the maximum \emph{at the non-addressed ions}, the numerator of $\Cmax$.
+\item \textbf{The target in the dark discs is set to zero}: no incentive to reproduce tiny residues of neighbouring spots; there, the residual is the field itself.
+\item \textbf{The background keeps half weight}: the evaluation discs are smaller than the loss discs, and light just outside is still close to the ions.
+\item \textbf{A uniformity term} equalizes the addressed spots: $U\le10^{-3}$ on nine ions.
+\end{itemize}
+\caut{There is no efficiency term (power is set by $s$ and by a floor in the refinement), and no CVaR or top-$k$ term.}
+\end{frame}
+%% SAY
+The structure of the loss is the same as before, with four differences. First, the tail term now runs over the dark discs only, about four hundred fifty to nine hundred points. In the window loss its gradient went to the largest errors wherever they were, typically in the wings of the bright spots. Now the term that approximates the maximum approximates the maximum at the non-addressed ions, which is exactly the numerator of C max. Second, the target inside the dark discs is set to zero. The ideal field is not exactly zero there, because Gaussian tails of neighbouring spots and the finite aperture leave tiny residues, and zeroing the target removes any incentive to reproduce them. Third, the background keeps half weight, not zero, because the evaluation discs are smaller than the loss discs and light just outside them is still close to the ions. Fourth, a uniformity term penalizes the spread of power between addressed spots; with it, the non-uniformity of the nine-ion patterns is ten to the minus three or below. What the loss does not contain is just as important: there is no separate efficiency term, since the delivered power is set by the target scale and by a power floor in the refinement.
+
+%% SLIDE
+\begin{frame}{What the ion-site loss buys, and what it costs}
+{\small\begin{tabular}{@{}lccccc@{}}
+\toprule
+$N=500$, $s=1.3$, single runs & Time (s) & \code{1\_of\_9} & \code{2\_of\_9} & \code{3\_of\_9} & \code{5\_of\_9}\\
+\midrule
+Window loss (Part III) & 0.52--0.53 & $\ee{1.12}{-6}$ & $\ee{4.04}{-6}$ & $\ee{9.92}{-6}$ & $\ee{1.34}{-5}$\\
+Ion-site loss, $q=4$ & 0.62--0.64 & $\ee{1.86}{-6}$ & $\ee{2.67}{-6}$ & $\ee{7.45}{-6}$ & $\ee{7.84}{-6}$\\
+Ion-site, log-sum-exp tail & 0.62--0.64 & $\ee{3.43}{-7}$ & $\ee{1.21}{-5}$ & $\ee{1.09}{-5}$ & $\ee{3.35}{-5}$\\
+Ion-site, free phases & 0.79 & -- & -- & $\ee{6.39}{-6}$ & $\ee{3.07}{-6}$\\
+Ion-site, free phases, + rank-1 & 0.77--0.80 & -- & -- & $\ee{5.24}{-6}$ & $\ee{2.61}{-6}$\\
+\bottomrule
+\end{tabular}}
+\vspace{6pt}
+\begin{itemize}\setlength{\itemsep}{4pt}
+\item Crosstalk falls $1.3$--$1.7\times$ for two or more addressed ions; rises for one.
+\item The trade: window fidelity drops from $0.999$ to about $0.98$, $\IXmax$ rises from $10^{-5}$ to $10^{-3}$. Error is moved to where there is no ion. If the ion positions are not known, use the window loss.
+\item The large gains of Part V come from the \emph{combination}: longer anneal ($N\ge2000$), zeroed dark target, stronger tail, optimized phases, fine-grid refinement. Their separate contributions at $N=2000$ were not isolated.
+\end{itemize}
+\end{frame}
+%% SAY
+What does this buy? The table isolates the effect with short, five-hundred-step runs. Against the window loss, the crosstalk falls by a factor of one point three to one point seven when two or more ions are addressed, and rises for a single addressed ion. The window quantities move the other way: the fidelity over the window drops from zero point nine nine nine to about zero point nine eight, and the worst window error rises from ten to the minus five to ten to the minus three. That is the intended trade. The error is moved from the ion sites to places in the window where there is no ion. So if you need a clean field over the whole window, for example because you do not yet know where the ions are, the window loss is the right choice. The gains at five hundred steps are modest. The large improvements in part five come from the combination of this loss with a longer anneal, the zeroed dark target, a stronger tail weight, optimized phases and the fine-grid refinement. The data do not separate the contribution of each at two thousand steps. One alternative in the table, a log-sum-exp form of the tail, was best for one ion and worse in the other three cases, so it is not used.
+
+%% SLIDE
+%% CHAPTER: Part IV: Choosing the phases of the spots
+\begin{frame}{Why equal phases waste light}
+\begin{itemize}\setlength{\itemsep}{4pt}
+\item Hologram amplitude $a=|T|/|A|$ divided by its maximum over the aperture, with
+\[ |T(\bm\xi)|\propto e^{-|\bm\xi|^2/\rho_0^2}\Big|\sum_{k=1}^{M}e^{i\varphi_k}e^{2\pi i\,\mathbf d_k\cdot\bm\xi/(\lambda f)}\Big| . \]
+\item Equal $\varphi_k$: the terms add in phase at the centre ($M$), elsewhere to about $\sqrt M$. The single peak is pinned to $a=1$; the pattern is scaled down by $1/M$.
+\item Each spot gets $1/M^2$ of the single-spot power; the total falls as $1/M$. Measured: $0.358$, $0.216$, $0.144$, $0.086\,\%$ for $M=1,2,3,5$.
+\item With phases that keep the sum near $\sqrt M$ everywhere (a low \emph{crest factor}): scale-down only $1/\sqrt M$, and the total stays constant.
+\end{itemize}
+\vspace{3pt}
+\intu{Several singers are loudest when all their pressure maxima coincide; an amplifier that must not clip is set for those instants. Stagger the singers and it can be turned up. Here the amplifier is the mirror array (transmission at most one) and the staggering is the choice of $\varphi_k$. In the image plane the spots are separate and their intensities do not depend on $\varphi_k$.}
+\end{frame}
+%% SAY
+With equal phases, adding spots costs power: delivered power falls from zero point three six percent for one spot to zero point zero nine percent for five. The loss function is not the cause; the target is. Recall that the hologram amplitude is the target over the illumination, divided by its maximum over the aperture. For M spots with equal phases, the M terms add in phase at the centre of the aperture, where the sum reaches M, while over most of the aperture they add with effectively random phases to about the square root of M. The normalization pins that single peak to one and scales the whole pattern down by one over M. Each spot then gets one over M squared of the single-spot power, and the total falls as one over M; the measured values follow this trend. If instead the phases are chosen so that the sum never gets much larger than its typical value, the pattern is scaled down only by one over root M, and the total power stays constant. The ratio of peak to typical value is called the crest factor. Picture several singers: they are loudest at the instants when all their pressure maxima coincide, and an amplifier that must not clip has to be set for those instants. Stagger the singers and the same amplifier can be turned up. Here the amplifier is the mirror array, whose transmission cannot exceed one. In the image plane the spots are separate, so their intensities do not depend on these phases at all.
+
+%% SLIDE
+\begin{frame}{The phase optimization and its effect}
+\begin{columns}[T]
+\begin{column}{0.52\textwidth}
+\textbf{Implementation}
+\begin{itemize}\setlength{\itemsep}{2pt}
+\item Aperture sampled on $96\times96$ points where $|A|>5\,\%$ of its maximum.
+\item Minimize a power mean of order $12$ of the amplitude (a smooth maximum), Adam, $120$ steps.
+\item $24$ random starts in parallel; keep the one with the lowest true maximum.
+\item $118$--$135\,$ms, about $30\,$ms as a CUDA graph. Used for three or more addressed ions (for two, one relative phase only shifts the fringes: no gain).
+\end{itemize}
+\end{column}
+\begin{column}{0.46\textwidth}
+\textbf{Effect}
+\begin{itemize}\setlength{\itemsep}{2pt}
+\item \code{3\_of\_9}: power $0.144\to0.179\,\%$ ($\times1.25$).
+\item \code{5\_of\_9}: $0.086\to0.255\,\%$ ($\times2.96$); $\Cmax$ $\ee{7.8}{-6}\to\ee{3.1}{-6}$.
+\item Twenty ions, equal $s$: $\times3.0$, $5.9$, $9.9$ for $5$, $10$, $16$ addressed.
+\end{itemize}
+\end{column}
+\end{columns}
+\vspace{6pt}
+\caut{The phases are free only if the experiment depends on the \emph{intensity} at each ion, as for cooling, pumping and detection at $369\,$nm. Not for coherent operations that depend on the relative optical phase between ions. Switch: \code{free\_phase}.}
+\end{frame}
+%% SAY
+Because the illumination is not uniform and the spots can be anywhere, the phases are found numerically. The quantity to be made small is the maximum of the target over the illumination across the aperture. The code samples the aperture on a ninety six by ninety six grid, minimizes a smooth stand-in for the maximum, a power mean of order twelve, with Adam for one hundred twenty steps, from twenty four random starts in parallel, and keeps the best. This takes about a tenth of a second, or about thirty milliseconds when replayed as a CUDA graph. It is used when three or more ions are addressed; for two spots there is only one relative phase, which merely shifts the fringe pattern, and the measured gain is none. The effect: for three of nine the delivered power rises by a quarter; for five of nine it triples, from zero point zero eight six to zero point two five five percent, and the crosstalk improves as well. On the twenty-ion chain the gain at equal scale is three, six, and ten times for five, ten and sixteen addressed ions. One caution. The phases are free only when the experiment depends on the intensity at each ion, as for cooling, pumping and detection. When beams drive coherent operations whose outcome depends on the relative optical phase between ions, they are not free, and the solvers have a switch to keep the phases equal.
+
+%% SLIDE
+%% CHAPTER: Part IV: Discrete refinement
+\begin{frame}{Discrete refinement: exact single-mirror flips}
+\begin{itemize}\setlength{\itemsep}{4pt}
+\item Annealing ends with a threshold. Nothing guarantees the result is optimal \emph{as a binary pattern}: the last steps were on a relaxed problem, a coarse grid, reduced precision.
+\item Flipping mirror $j=(r,c)$ changes the field at every image point by
+\[ \Delta g(\mathbf x)=(1-2h_j)\,A_j\,D^y_{\mathbf x,r}\,D^x_{\mathbf x,c} : \]
+one multiplication and addition per point, no transform, \textbf{exact}.
+\item Direct binary search, but only over a short list of promising mirrors.
+\end{itemize}
+\vspace{2pt}
+\textbf{Objective} on the fine grid, inside the ion discs:
+\[ J=\Cmax+0.4\,C_{\mathrm{core}}+0.05\,U \]
+\begin{itemize}\setlength{\itemsep}{2pt}
+\item $C_{\mathrm{core}}$: dark discs shrunk to $0.35\,w_0$; stops the refinement from moving light from the rim of a dark disc onto the ion.
+\item A flip is accepted only if $J$ falls and the addressed power stays above $99.5\,\%$.
+\end{itemize}
+\end{frame}
+%% SAY
+Annealing ends with a threshold. The resulting pattern is binary, but nothing guarantees it is optimal as a binary pattern: the last iterations were taken on a relaxed problem, on a coarse grid, in single or half precision. So a final stage works on the binary pattern directly. Flipping one mirror changes the D M D field at one position, so by linearity the image field at every point changes by the product of one element of the row kernel and one of the column kernel. The new field is obtained with one multiplication and one addition per point, without any transform, and it is exact for the binary pattern. This is direct binary search, and its weakness, the cost of trying every mirror, is avoided by testing only a short list of promising candidates. The refinement works on the fine grid, inside the ion discs, and minimizes J: C max, plus zero point four times a core crosstalk, plus a small multiple of the non-uniformity. The core term uses dark discs shrunk to a third of a waist; it stops the refinement from lowering the disc average by pushing light from the rim of a dark disc toward its centre, which is where the ion actually is. A flip is accepted only if J decreases and the power in the addressed discs stays above ninety nine and a half percent of its starting value.
+
+%% SLIDE
+\begin{frame}{Candidates, variants, and why so few flips matter}
+\begin{itemize}\setlength{\itemsep}{3pt}
+\item Candidates: the $K=800$ mirrors with the most negative predicted change, from a gradient.
+\item \textbf{First improvement} (\code{unified\_v2}): batches of 10, flip the best if it helps; up to 8 rounds.
+\item \textbf{Best improvement} (\code{v2\_fast}, \code{v2\_deep}): each of 64 steps evaluates all 800 candidates exactly and flips the single best (earlier flips may be undone); up to 12 rounds; replayed as a CUDA graph.
+\item Default runs: $2$ to $137$ flips out of three million; $0.04$--$0.16\,$s (best-improvement).
+\end{itemize}
+\keybox{An estimate}{About $55{,}000$ mirrors are on in the \code{1\_of\_9} pattern: one mirror is about $2\times10^{-5}$ of the peak amplitude. A residual of $10^{-7}$ in intensity is $3\times10^{-4}$ in amplitude: the coherent contribution of some fifteen mirrors. A few well-chosen flips change it substantially. At a residue of $10^{-5}$ it would take hundreds per site: refinement only helps after a good anneal.}
+\vspace{2pt}
+{\small Best- instead of first-improvement at $N=2000$: median $\Cmax$ $\ee{1.22}{-6}\to\ee{8.5}{-7}$ (\code{3\_of\_9}).}
+\end{frame}
+%% SAY
+The candidates are the eight hundred mirrors with the most promising predicted change, taken from a gradient. There are two variants. First improvement, used in unified v two, processes candidates in batches of ten and flips the best of each batch if it helps, for up to eight rounds. Best improvement, used in v two fast and v two deep, evaluates all eight hundred candidates exactly at each of sixty four steps and flips the single best one, where a mirror flipped earlier can be flipped back, for up to twelve rounds, all replayed from a CUDA graph. In the default runs the refinement flips between two and one hundred thirty seven of the three million mirrors, in a few hundredths to about a sixth of a second. Why do so few flips matter? An estimate. About fifty five thousand mirrors are on in the one of nine pattern, so a single mirror contributes a field of about two times ten to the minus five of the peak amplitude. A residual intensity of ten to the minus seven at a dark site is an amplitude of three times ten to the minus four, the coherent contribution of some fifteen mirrors. So a few well-chosen flips change such a residue substantially. The same estimate shows why refinement only helps after a good anneal: at a residue of ten to the minus five it would take hundreds of coherent flips per site. Measured, switching to best improvement lowered the three of nine median from one point two two times ten to the minus six to eight point five times ten to the minus seven.
+
+%% SLIDE
+\begin{frame}{The solvers side by side}
+{\footnotesize\begin{tabular}{@{}l>{\raggedright\arraybackslash}p{6.4cm}>{\raggedright\arraybackslash}p{3.6cm}l@{}}
+\toprule
+Method & Algorithm & Objective & Needs\\
+\midrule
+\code{simple} & threshold grey hologram at $0.5$ & none & spot positions\\
+\code{random} & pulse-width grating, random threshold & none & spot positions\\
+\code{ifta} & alternating projections, $N=2000$ & target in window & spot positions\\
+\code{gradient} & anneal, $N=500$, $s=1.3$ & window loss & spot positions\\
+\code{callum} & straight-through estimator, $N=5000$ & overlap on discs & all sites\\
+\code{unified\_v2} & anneal $N=2000$, fp32; phases; first-improvement refinement & ion-site loss, $J$ & all sites\\
+\code{v2\_fast} & as above, half-precision loop on illuminated columns; best-improvement & same & all sites, CUDA\\
+\code{v2\_deep} & as \code{v2\_fast}, $N=3500$ & $\alpha_{\mathrm t}=0.25$ & all sites, CUDA\\
+\bottomrule
+\end{tabular}}
+\vspace{6pt}
+\begin{itemize}\setlength{\itemsep}{3pt}
+\item \code{v2\_fast}/\code{v2\_deep}: packed half-precision field read directly by the matrix products; $1.24\to0.68\,$ms per step. Forward-field error $\ee{5.1}{-11}$ of the peak; all reported values come from the binary pattern in double precision.
+\item \code{callum}: reimplementation of Callum Irving's lab prototype, kept as a reference ($12.6\,$s).
+\end{itemize}
+\end{frame}
+%% SAY
+Here are all the methods side by side. Simple and random are the direct methods. I F T A is the alternating-projection baseline. Gradient is the annealed method with the window loss. Callum is a reimplementation of the solver written by Callum Irving in the lab, kept as a reference; it uses a straight-through estimator and an overlap loss on discs at all sites, and takes over twelve seconds. Then the three ion-aware solvers. Unified v two anneals for two thousand steps in single precision, optimizes the phases, and uses first-improvement refinement; it also runs on a C P U. V two fast is the same with a half-precision loop on the illuminated columns only and best-improvement refinement. The packed half-precision field is read directly by the matrix products, which cuts the time per step from one point two four to about zero point six eight milliseconds. The half-precision error of the forward field is about five times ten to the minus eleven of the peak, and in any case all reported values are computed from the final binary pattern in double precision. V two deep is v two fast with three thousand five hundred steps and a slightly lower tail weight. On the D M D server, I F T A, gradient, random, v two fast and v two deep are exposed, plus the faster variants we will meet at the end.
