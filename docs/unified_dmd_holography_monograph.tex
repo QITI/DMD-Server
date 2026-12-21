@@ -127,7 +127,8 @@ For a nine-ion chain with $4\um$ spacing and $1\um$ waist at the ions, IFTA ($20
 gives a worst-case relative intensity at a non-addressed ion between $\ee{2.5}{-6}$ (one ion addressed) and
 $\ee{2.4}{-5}$ (five addressed). The solver \code{v2\_fast} takes about $1.5\,\text{s}$ and gives medians between
 $\ee{3.9}{-8}$ and $\ee{1.0}{-6}$; \code{v2\_deep} takes about $2.5\,\text{s}$ and gives $\ee{2.4}{-8}$ to
-$\ee{4.2}{-7}$. Choosing the relative phases of the spots raises the power delivered to five addressed ions by
+$\ee{4.2}{-7}$. Optional faster main loops cut these times to about $0.4$ and $0.6\,\text{s}$, with equal
+crosstalk on most cases (Section~\ref{sec:speed}). Choosing the relative phases of the spots raises the power delivered to five addressed ions by
 a factor of $3.0$ at equal target scale, and by factors of $3$ to $10$ for $5$ to $16$ addressed ions of a
 twenty-ion chain. A solved hologram tolerates ion displacements of about a tenth of a beam waist unchanged,
 but it cannot be updated cheaply for larger ones: a warm-started solve saves about half of the time
@@ -142,8 +143,9 @@ measured on a camera or on ions, and Section~\ref{sec:limits} lists what remains
   Off-state leakage of the mirrors, scatter, calibration error and drift are not in the model and add to the
   crosstalk on the bench.
 \item \textbf{Hardware and software.} Timings are for an NVIDIA GeForce RTX~5060~Ti (8\,GB), PyTorch~2.15 (CUDA),
-  native Windows. They are solve times in the benchmark scripts; through the live server the same solves take
-  about $1.8\,\text{s}$ (\code{v2\_fast}) and $3.1\,\text{s}$ (\code{v2\_deep}).
+  native Windows. They are solve times in the benchmark scripts; on the server's double-pass Fourier-plane model
+  the same solves take about $1.5\,\text{s}$ (\code{v2\_fast}) and $2.5\,\text{s}$ (\code{v2\_deep}), and the
+  faster loops of Section~\ref{sec:speed} about $0.4$ and $0.6\,\text{s}$.
 \item \textbf{Single runs and medians.} Results labelled ``single run'' are one deterministic solve. At the
   $10^{-7}$ level the result of a solve changes by up to a factor of two to three with a perturbation of
   $10^{-3}$ in the initial values, so the final comparison of the best solvers
@@ -1664,7 +1666,9 @@ amplitude and, like the fidelity, to where a small error sits; this is consisten
 higher than that of IFTA for two and three addressed ions, at $12.6\,\text{s}$ per solve.
 
 \paragraph{What is exposed where.} The DMD server offers \code{ifta}, \code{gradient}, \code{random},
-\code{v2\_fast} and \code{v2\_deep}. \code{simple}, \code{callum} and \code{unified\_v2} are available in the
+\code{v2\_fast} and \code{v2\_deep}, and the same two solvers with the faster main loops of
+Section~\ref{sec:speed} as \code{v2\_fast\_graph}, \code{v2\_deep\_graph}, \code{v2\_fast\_active} and
+\code{v2\_deep\_active}. \code{simple}, \code{callum} and \code{unified\_v2} are available in the
 library only.
 
 \begin{table}
@@ -2313,8 +2317,206 @@ ions relative to the beam is itself known only to some accuracy. The tolerance o
 number most worth confirming on a camera, because it sets how accurately the ion positions must be known at
 all.
 
-\nextq{The solvers and their limits are now described. The next section condenses them into a choice of
-method.}
+\nextq{The solvers and their limits are now described. One practical question remains before a method is
+chosen: how long a hologram takes, and whether that time can be cut without changing the result. The next
+section answers it.}
+
+\section{Faster main loops for \code{v2\_fast} and \code{v2\_deep}}\label{sec:speed}
+
+\begin{rigorbox}[Summary in one sentence]
+Two optional replacements of the annealing loop make a \code{v2\_fast} hologram take about $1.2\,\text{s}$
+(\code{\_graph}) or $0.35$--$0.46\,\text{s}$ (\code{\_active}) instead of about $1.5\,\text{s}$, and a
+\code{v2\_deep} hologram $2.0\,\text{s}$ or $0.53$--$0.66\,\text{s}$ instead of $2.5\,\text{s}$, with the same
+schedule, loss and update rule; the default methods are unchanged bit for bit, and the faster loops give equal
+$\Cmax$ on most cases but a higher median on \code{3\_of\_9}.
+\end{rigorbox}
+
+\noindent\emph{This study was carried out with Claude (Anthropic's AI model, used through Claude Code) on
+18 December 2026: Claude profiled the loop, wrote the kernels and benchmark scripts, ran the simulations and
+drafted this section. All numbers are simulation results on the server's Fourier-plane model ($1600\times1960$,
+double pass, measured maps, nine-ion chain, $369.5\,\text{nm}$) and are traced in Appendix~\ref{app:sources}.
+Nothing here has been run on the DMD.}
+
+\subsection{Where the time of one step goes}
+Section~\ref{sec:solvers} put the main loop of \code{v2\_fast} at about $0.68\,\text{ms}$ per step. A profile of
+that loop (case \code{3\_of\_9}, $N=2000$, $0.675\,\text{ms}$ per step in wall time) divides the GPU time of one
+step as follows:
+\begin{center}\small
+\begin{tabular}{@{}lr@{}}
+\toprule
+Part of the step & $\mu$s per step\\
+\midrule
+Fused update kernel (Adam, sigmoid, half-precision packing) & 322\\
+The two large half-precision matrix products (forward and adjoint) & 153\\
+The two small products (second stage of the forward, first stage of the adjoint) & 64\\
+About 50 small kernels (loss gradient, copies, maxima, conversions) & about 100\\
+\bottomrule
+\end{tabular}
+\end{center}
+Each of the three large pieces is already close to a hardware limit. The update kernel moves $44$ bytes per
+mirror; a kernel doing the same update with the same traffic took $351\,\mu$s, and one that only copies those
+bytes $350\,\mu$s. The
+forward product reaches about $92\,\%$ of the measured half-precision peak of the GPU. A faster step therefore
+needs fewer bytes or fewer launches, and a much faster loop needs fewer mirrors.
+
+\subsection{The graph loop: fewer bytes and one launch per step}
+The option \code{precision="fp16\_graph"} (server methods \code{v2\_fast\_graph}, \code{v2\_deep\_graph}) keeps
+the algorithm and changes three implementation details. The update kernel reads the back-propagated field and
+the illumination as half-precision numbers ($32$ instead of $44$ bytes per mirror). The two small products use
+the TF32 mode. And the scale factor that keeps the adjoint inside the half-precision range is chosen on the GPU,
+which removes a synchronization with the host, so that the whole step can be recorded as one CUDA graph
+and replayed with one call. The step falls to about $0.56\,\text{ms}$. Storing the Adam moments in
+\code{bfloat16} would save another $0.07\,\text{ms}$ per step; it was tested but not adopted.
+
+\subsection{Most mirrors stop mattering early}
+The sigmoid $\sig(\theta/T)$ is flat for $|\theta/T|\gtrsim9$: a mirror in that range is already on or off as far
+as the field is concerned, and since $T$ only falls, it stays there. Along the standard anneal (\code{3\_of\_9},
+$N=2000$) the fraction of mirrors that are not yet in that range falls quickly:
+\begin{center}\small
+\begin{tabular}{@{}lcccccccc@{}}
+\toprule
+Step & 0 & 100 & 300 & 500 & 800 & 1000 & 1300 & 1600\\
+\midrule
+Not yet saturated & $100\,\%$ & $25\,\%$ & $12\,\%$ & $6.6\,\%$ & $3.1\,\%$ & $0.85\,\%$ & $0.06\,\%$ & $0.01\,\%$\\
+\bottomrule
+\end{tabular}
+\end{center}
+After a twentieth of the steps three quarters of the $3.1$ million mirrors no longer change the field, but the
+dense loop keeps reading and writing all of them at every step.
+
+\begin{intuition}
+The anneal decides most mirrors early and spends the rest of its time on a shrinking set of undecided ones.
+Treating every mirror at every step is like re-checking a finished crossword square by square at every new
+clue. The picture stops being valid for a mirror that saturates in the wrong direction: in the dense loop the
+Adam update could in principle still pull it back, in the active-set loop it cannot. The quality comparison below
+is the test of whether that matters.
+\end{intuition}
+
+\subsection{The active-set loop}
+The option \code{precision="fp16\_active"} (server methods \code{v2\_fast\_active}, \code{v2\_deep\_active})
+keeps the schedule, the loss and the Adam update and works only on the mirrors that are still undecided.
+\begin{enumerate}[leftmargin=1.6em]
+\item \textbf{Active list.} A mirror with $|\theta/T|>9$ is frozen at its binary value and leaves the list for
+  good. The list is filtered at $17$ fixed steps (scaled with $N$). In a dense emulation the thresholds $16$,
+  $12$, $9$ and $6$ gave the same $\Cmax$ within the seed scatter; $4$ and $3$ were clearly worse (on
+  \code{3\_of\_9}, $\ee{2.6}{-6}$ and $\ee{9.4}{-6}$ against $\ee{8.2}{-7}$).
+\item \textbf{Gradient by interpolation.} The back-propagated field on the DMD contains only the spatial
+  frequencies of the zoom window, so it is band-limited. It is computed on a coarse $305\times372$ grid by two
+  small matrix products and interpolated to each active mirror with a $6\times6$ least-squares kernel. The
+  interpolation error is $\ee{3.4}{-5}$ of the maximum, smaller than the half-precision rounding of the dense
+  loop. This removes the largest matrix product of the step.
+\item \textbf{Forward field.} While more than $6\,\%$ of the mirrors are active, the dense half-precision product
+  is kept, with the active mirrors written into the packed pattern. Below $6\,\%$, the field is the constant field
+  of the frozen mirrors plus an exact single-precision sum over the active ones.
+\item \textbf{Loss gradient} in five small kernels instead of about $25$; it agrees with the library formula to
+  $\ee{7}{-8}$.
+\item \textbf{Schedule on the GPU.} $T_k$ and $\mu_k$ are computed on the device, so that a step is one CUDA-graph
+  replay.
+\end{enumerate}
+The cost of one step falls from about $0.5\,\text{ms}$ while every mirror is active (the first $60$ steps) to
+about $0.2\,\text{ms}$ around step $250$ and $0.07\,\text{ms}$ from step $1000$ on. In the research version
+(seed medians on the four cases) the main loop of
+\code{v2\_fast} takes $0.29$--$0.31\,\text{s}$ instead of $1.06$--$1.12\,\text{s}$ for the graph loop, and that of
+\code{v2\_deep} $0.49$--$0.51\,\text{s}$ instead of $1.85$--$1.95\,\text{s}$. The kernels are compiled at run time
+through PyTorch (no CUDA toolkit is installed on the lab PC); the first call for a new geometry adds about
+$0.1\,\text{s}$ for compilation and tables. More than $64$ addressed sites are refused by this option.
+
+\subsection{Result}
+Table~\ref{tab:speed} compares the three loops through the library on the four benchmark cases.
+
+\begin{table}
+\centering\small
+\caption{Time per hologram (phase search, set-up, main loop and refinement) and median $\Cmax$ over seeds
+$0$--$4$ (initial values perturbed with standard deviation $10^{-3}$) for the three main loops. Simulation on
+the server's Fourier-plane model. The default rows come from the sweep that introduced the graph loop, the
+other rows from the sweep that introduced the active-set loop; the graph loop was run in both and gave
+$1.17$--$1.24\,\text{s}$ and $2.0\,\text{s}$ each time.}
+\label{tab:speed}
+\begin{tabular}{@{}llcc@{}}
+\toprule
+Solver & Loop & Time (s), 1 / 2 / 3 / 5 of 9 & Median $\Cmax$, 1 / 2 / 3 / 5 of 9\\
+\midrule
+\code{v2\_fast} & default & 1.48 / 1.42 / 1.51 / 1.49 & $\ee{5.0}{-8}$ / $\ee{4.5}{-7}$ / $\ee{5.8}{-7}$ / $\ee{8.3}{-7}$\\
+                & graph   & 1.22 / 1.17 / 1.20 / 1.20 & $\ee{3.8}{-8}$ / $\ee{4.9}{-7}$ / $\ee{8.0}{-7}$ / $\ee{8.8}{-7}$\\
+                & active  & 0.46 / 0.35 / 0.37 / 0.40 & $\ee{6.1}{-8}$ / $\ee{5.2}{-7}$ / $\ee{1.05}{-6}$ / $\ee{8.8}{-7}$\\
+\midrule
+\code{v2\_deep} & default & 2.46 / 2.48 / 2.51 / 2.49 & $\ee{2.2}{-8}$ / $\ee{2.2}{-7}$ / $\ee{4.05}{-7}$ / $\ee{3.4}{-7}$\\
+                & graph   & 2.00 / 1.99 / 2.02 / 2.03 & $\ee{2.3}{-8}$ / $\ee{2.2}{-7}$ / $\ee{3.6}{-7}$ / $\ee{3.1}{-7}$\\
+                & active  & 0.66 / 0.53 / 0.56 / 0.60 & $\ee{3.1}{-8}$ / $\ee{2.5}{-7}$ / $\ee{5.0}{-7}$ / $\ee{3.2}{-7}$\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Five-seed medians at this level move by tens of per cent with changes that alter only rounding
+(Section~\ref{sec:v2}). The cases where the loops seemed to differ were therefore repeated with ten more seeds.
+Over $15$ seeds, median [interquartile range]:
+\begin{center}\scriptsize
+\setlength{\tabcolsep}{2pt}
+\begin{tabular}{@{}llccc@{}}
+\toprule
+Solver & Case & default & graph & active\\
+\midrule
+\code{v2\_fast} & \code{1\_of\_9} & --- & $\ee{4.3}{-8}$ [$\ee{3.4}{-8}$, $\ee{6.1}{-8}$] & $\ee{4.2}{-8}$ [$\ee{3.1}{-8}$, $\ee{6.9}{-8}$]\\
+\code{v2\_fast} & \code{3\_of\_9} & $\ee{5.8}{-7}$ [$\ee{5.5}{-7}$, $\ee{7.8}{-7}$] & $\ee{7.4}{-7}$ [$\ee{5.9}{-7}$, $\ee{8.1}{-7}$] & $\ee{8.7}{-7}$ [$\ee{6.8}{-7}$, $\ee{1.05}{-6}$]\\
+\code{v2\_deep} & \code{1\_of\_9} & --- & $\ee{2.4}{-8}$ [$\ee{2.2}{-8}$, $\ee{2.6}{-8}$] & $\ee{2.8}{-8}$ [$\ee{2.4}{-8}$, $\ee{4.4}{-8}$]\\
+\code{v2\_deep} & \code{3\_of\_9} & --- & $\ee{3.6}{-7}$ [$\ee{3.2}{-7}$, $\ee{4.4}{-7}$] & $\ee{4.0}{-7}$ [$\ee{3.0}{-7}$, $\ee{5.5}{-7}$]\\
+\bottomrule
+\end{tabular}
+\end{center}
+(``---'': not repeated.) On \code{2\_of\_9} and \code{5\_of\_9} the loops agree. On \code{3\_of\_9} the median of
+\code{v2\_fast} rises from $\ee{5.8}{-7}$ (default) to $\ee{7.4}{-7}$ (graph) and $\ee{8.7}{-7}$ (active), and
+that of \code{v2\_deep} from $\ee{3.6}{-7}$ (graph) to $\ee{4.0}{-7}$ (active); all interquartile ranges overlap.
+The spread of \code{v2\_deep\_active} on \code{1\_of\_9} is wider than that of the graph loop. The uniformity of the addressed spots
+($0.0044$--$0.0048$) and the addressed power (within $0.06\,\%$) are the same for all loops.
+
+\begin{pitfall}[What ``the same quality'' means here]
+The faster loops are not bit-identical to the default loop: they change rounding, and at the $10^{-7}$ level a
+change of rounding moves a single solve by a factor of two to three. The comparison is therefore between seed
+distributions, and it shows equal quality on most cases and a possibly real loss on \code{3\_of\_9}: $10\,\%$
+for \code{v2\_deep} (active against graph) and up to a factor of $1.5$ for \code{v2\_fast} (active against
+default). Since \code{v2\_deep\_active} ($0.53$--$0.66\,\text{s}$) is faster than the default
+\code{v2\_fast} ($1.4$--$1.5\,\text{s}$) and has a lower $\Cmax$ in every case of Table~\ref{tab:speed}, it is
+the natural choice when time matters.
+\end{pitfall}
+
+\paragraph{The default methods are unchanged.} The new loops are separate options; \code{v2\_fast} and
+\code{v2\_deep} still run the loop of Section~\ref{sec:solvers}. This was checked by computing frames through the
+server code and comparing SHA-256 hashes of the full $1600\times2560$ frames before and after the change: all
+eight frames of \code{v2\_fast} and \code{v2\_deep} on the four cases were identical, and so were the eight
+frames of the \code{\_graph} methods before and after the active-set loop was added. Every method gave the same
+hash on a repeated run. The library tests and the server integration test (run on a separate simulation server)
+passed.
+
+\subsection{What was tried and rejected}
+\begin{itemize}[leftmargin=1.3em]
+\item \emph{Optimizing only a fixed sub-lattice of mirrors.} With half of the mirrors the loop was $1.65$ times
+  faster but \code{3\_of\_9} was slightly worse; with a quarter or fewer it was clearly worse ($\ee{1.4}{-5}$ on
+  \code{3\_of\_9}).
+\item \emph{Ending the anneal at $80\,\%$ of the steps.} Saved about $0.025\,\text{s}$ and raised the
+  \code{3\_of\_9} median to $\ee{1.07}{-6}$ (\code{v2\_fast} settings); stopping earlier was clearly worse.
+\item \emph{Starting from a sharper initial pattern} (initial values times $1.5$ or $2$): main loop
+  $0.22$--$0.25\,\text{s}$ instead of $0.29\,\text{s}$, but two to six times worse on \code{2\_of\_9} and
+  \code{3\_of\_9}. \emph{Freezing confident mirrors at step 0}: ten to forty times worse at low thresholds, and
+  one outlier at the mildest threshold tested.
+\item \emph{Hand-written kernels for the small complex products.} Two to five times slower than the vendor
+  library, which uses the tensor cores even at $128\times128$.
+\end{itemize}
+
+\subsection{What remains}
+Of the $0.29\,\text{s}$ main loop of \code{v2\_fast\_active} (research version, \code{3\_of\_9}), about
+$0.03\,\text{s}$ go to the first $60$ steps with every mirror active, $0.09\,\text{s}$ to the middle phase
+($25$ down to $6\,\%$ active), $0.10\,\text{s}$ to about $1400$ late steps that each launch some ten tiny kernels,
+and $0.03\,\text{s}$ to list filtering and graph capture. The late part only shrinks with fewer steps, which
+costs quality. A further $10$ to $15\,\%$ appears reachable; another factor of two
+does not, with this algorithm. The phase search ($0.035\,\text{s}$) and the refinement ($0.04$--$0.17\,\text{s}$)
+are now about a third of a hologram. The new loops were run only on the nine-ion geometry and one unevenly
+spaced chain, not on the twenty-ion chain, and not through the scheduled server or on the DMD. Twice, on the
+first run after the library file had been replaced, the first \code{\_active} call took $3.9$--$4.0\,\text{s}$;
+this did not recur in five later fresh processes, and its cause was not found.
+
+\nextq{The solvers, their limits and their speed are now described. The next section condenses them into a
+choice of method.}
+
 
 \section{Choosing a method; use through the DMD server}\label{sec:selection}
 
@@ -2324,7 +2526,8 @@ Table~\ref{tab:selection} condenses the results into a recommendation per situat
 \begin{table}
 \centering\small
 \caption{Method selection. Crosstalk ranges are for the nine-ion Bloodstone benchmark in simulation: single runs
-for the first five methods (Table~\ref{tab:nine}), medians for the last three (Table~\ref{tab:v2}).}
+for the first five methods (Table~\ref{tab:nine}), medians for the next three (Table~\ref{tab:v2}) and for the
+last two (Table~\ref{tab:speed}, five seeds; times there include the server's double-pass model).}
 \label{tab:selection}
 \begin{tabularx}{\textwidth}{@{}lcc>{\raggedright\arraybackslash}X@{}}
 \toprule
@@ -2338,6 +2541,8 @@ Method & Time (s) & $\Cmax$ (1 to 5 of 9) & Use when\\
 \code{unified\_v2} & 2.5--2.9 & $\ee{8.7}{-8}$ to $\ee{2.0}{-6}$ & ion sites known, no CUDA GPU\\
 \code{v2\_fast} & 1.5 & $\ee{3.9}{-8}$ to $\ee{1.0}{-6}$ & ion sites known; the standard choice\\
 \code{v2\_deep} & 2.5 & $\ee{2.4}{-8}$ to $\ee{4.2}{-7}$ & ion sites known and the lowest crosstalk is wanted\\
+\code{v2\_fast\_active} & 0.35--0.46 & $\ee{6.1}{-8}$ to $\ee{1.05}{-6}$ & ion sites known and time matters most; not yet tested on the DMD\\
+\code{v2\_deep\_active} & 0.53--0.66 & $\ee{3.1}{-8}$ to $\ee{5.0}{-7}$ & ion sites known; better than \code{v2\_fast} in less than half the time; not yet tested on the DMD\\
 \bottomrule
 \end{tabularx}
 \end{table}
@@ -2351,7 +2556,10 @@ signal window clean (for one spot at $s=1.3$ it has the lowest $\IXmax$ of the w
 Table~\ref{tab:ifta-generic}) and takes half a second per position.
 
 \emph{Addressing in a known chain.} Once the sites are known, \code{v2\_fast} is the default and \code{v2\_deep}
-the choice when an extra second is affordable. Both need the list of all sites.
+the choice when an extra second is affordable. Both need the list of all sites. When the time per hologram
+matters, \code{v2\_deep\_active} gives a lower $\Cmax$ than \code{v2\_fast} in less than half of its time
+(Section~\ref{sec:speed}); the \code{\_graph} variants ($1.2$ and $2.0\,\text{s}$) lie in between and are
+not listed in the table.
 
 \subsection{The server interface}
 The DMD server computes a pattern with
@@ -2361,7 +2569,7 @@ The DMD server computes a pattern with
 \end{center}
 where \code{positions} are the spot positions in IP1 and \code{beam\_waist} is the IP1 waist. The parameters used by each method are:
 \begin{center}\small
-\begin{tabular}{@{}lll@{}}
+\begin{tabular}{@{}l>{\raggedright\arraybackslash}p{5.2cm}l@{}}
 \toprule
 \code{method} & Parameters used & Defaults in the server\\
 \midrule
@@ -2369,6 +2577,7 @@ where \code{positions} are the spot positions in IP1 and \code{beam\_waist} is t
 \code{ifta} & \code{N}, \code{s} & $N=2000$, $s=1.0$\\
 \code{gradient} & \code{N}, \code{s} & $N=500$, $s=1.3$\\
 \code{v2\_fast}, \code{v2\_deep} & ion sites, set beforehand with \code{set\_ion\_sites(sites)} & as in Table~\ref{tab:solvers}\\
+\quad and their \code{\_graph}, \code{\_active} variants & the same & the same\\
 \bottomrule
 \end{tabular}
 \end{center}
@@ -2378,9 +2587,11 @@ Points to observe:
   relay, a $1\um$ waist at the ions requires \code{beam\_waist=16.854e-6}.
 \item The server's default $s=1.0$ for \code{ifta} reproduces the historical setting; $s=1.3$ delivers $1.69$
   times the power (Table~\ref{tab:nine}).
-\item Through the server a \code{v2\_fast} solve takes about $1.8\,\text{s}$ and a \code{v2\_deep} solve about
-  $3.1\,\text{s}$, longer than in the benchmarks because the server treats all $2560$ columns as illuminated;
-  the first call after start-up adds about one second of GPU initialization.
+\item Since 14 December the server always computes the double-pass frame on a $1600\times1960$ Fourier-plane
+  model. On that model a \code{v2\_fast} solve takes about $1.5\,\text{s}$ and a \code{v2\_deep} solve about
+  $2.5\,\text{s}$ (Table~\ref{tab:speed}); the first call after start-up adds about one second of GPU
+  initialization. (Earlier editions gave $1.8$ and $3.1\,\text{s}$; those times were for the older model in
+  which all $2560$ columns were illuminated.)
 \item The server currently uses unit illumination amplitude (Section~\ref{sec:wavefront}).
 \end{itemize}
 
@@ -2426,8 +2637,9 @@ without further work.
   numbers can be expected to apply to server-generated patterns.
 \item The library documentation describes $\etaspots$ as the power inside discs of one waist; the code computes
   it as defined in \eqref{eq:eta}.
-\item A solve in under one second at the quality of \code{v2\_fast} is not available. The memory-bound update
-  kernel is now about half of the iteration time.
+\item Solves in under one second exist since 18 December (\code{v2\_fast\_active}, \code{v2\_deep\_active},
+  Section~\ref{sec:speed}). Their quality was compared with the default loops in simulation on the nine-ion
+  chain only; they have not been run on the DMD, and they are slightly worse on one of the four cases.
 \item A hologram cannot be updated cheaply for moved ions (Section~\ref{sec:update}). A cache with a position
   tolerance and warm-started solves exist only in the benchmark scripts.
 \item The refinement fix of Section~\ref{sec:update-fix} is in the library source. The DMD server uses its own
@@ -2620,7 +2832,21 @@ Table~\ref{tab:nine} & \code{ion\_methods\_check.jsonl} (all rows except IFTA $s
 Table~\ref{tab:v2}, \ref{tab:drift}; iteration, schedule and precision comparisons; twenty-ion loop check & \code{v2\_fast\_report.md}\\
 Table~\ref{tab:twenty}, \ref{tab:seeds}; robust-training comparison & \code{step\_b\_report.md}, Parts B2 and B3\\
 Figures~\ref{fig:chain-all}--\ref{fig:chain-summary} & \code{DMD-Server/docs/figures/}, produced by the plotting scripts in \code{benchmarks/}\\
-Server timings ($1.8$, $3.1\,\text{s}$) & \code{DMD-Server/README.md}\\
+Server timings ($1.5$, $2.5\,\text{s}$) & \code{DMD-Server/README.md}; \code{gpu\_headroom/sweep\_fp16\_vs\_graph.jsonl}\\
+Section~\ref{sec:speed}: step profile, byte counts, matrix-product efficiency, graph-loop step time &
+  \code{gpu\_headroom/gpu\_headroom\_note.md} (Sections 1--3; scripts \code{prof\_step.py}, \code{micro.py},
+  \code{adam\_vec.py}, \code{proto\_loop.py})\\
+Section~\ref{sec:speed}: saturation table & \code{gpu\_headroom/diag\_saturation.log}\\
+Section~\ref{sec:speed}: freeze thresholds, interpolation error, per-step costs, research main-loop times,
+  rejected ideas, remaining time & \code{gpu\_headroom/active\_set\_report.md} and the files it cites
+  (\code{exp1}--\code{exp7}, \code{profile\_active3.log})\\
+Table~\ref{tab:speed}: default rows & \code{gpu\_headroom/sweep\_fp16\_vs\_graph.jsonl}\\
+Table~\ref{tab:speed}: graph and active rows; rows of Table~\ref{tab:selection} for the \code{\_active} methods & \code{gpu\_headroom/sweep\_graph\_vs\_active.jsonl}\\
+Section~\ref{sec:speed}: fifteen-seed table & \code{gpu\_headroom/sweep\_graph\_vs\_active\_seeds5-14.jsonl},
+  \code{sweep\_extra\_v2fast\_3of9\_seeds5-14.jsonl} (seeds 5--14) with the five-seed files above\\
+Section~\ref{sec:speed}: identical frames & \code{gpu\_headroom/ref\_before\_installed.json},
+  \code{ref\_after\_repo.json}, \code{ref\_after\_installed.json}, \code{ref\_active\_repo.json}
+  (script \code{validate\_graph\_loop.py ref})\\
 Section~\ref{sec:update}: Tables~\ref{tab:update}, \ref{tab:update-time}, \ref{tab:update-when}, Figures~\ref{fig:update-tolerance}, \ref{fig:update-methods} and all numbers on the routes & \code{warm\_start/sweep.jsonl} (script \code{bench\_warm\_start.py sweep}; methods in \code{warm\_start.py})\\
 Figure~\ref{fig:update-steps}; statements on refinement-only and the phase ramp & \code{warm\_start/tune3.jsonl}, \code{tune2.jsonl}, \code{tune1.jsonl} (tuning runs, three holograms per point)\\
 Figure~\ref{fig:update-chain} and the chained-update numbers & \code{warm\_start/chain.jsonl} (\code{bench\_warm\_start.py chain})\\
@@ -2632,6 +2858,14 @@ Algorithm settings (Table~\ref{tab:solvers}, Sections~\ref{sec:ifta}--\ref{sec:r
 \end{center}
 
 \section{Changes with respect to the previous edition}\label{app:changes}
+
+\paragraph{Addition of 21 December 2026.} Section~\ref{sec:speed} (faster main loops for \code{v2\_fast} and
+\code{v2\_deep}, work of 18 December) was added, with one sentence in the abstract, the new server methods in
+Sections~\ref{sec:solvers} and~\ref{sec:selection}, two rows of Table~\ref{tab:selection}, one open item in
+Section~\ref{sec:limits} and the corresponding rows in Appendix~\ref{app:sources}. The server times were
+corrected from $1.8$ and $3.1\,\text{s}$ to $1.5$ and $2.5\,\text{s}$: the old values were for the server's
+earlier model with all $2560$ columns illuminated. Nothing else was changed; the edition before this addition is
+kept in \code{docs/\_backup\_monograph\_2026-12-21/}.
 
 \paragraph{Addition of 15 December 2026.} Section~\ref{sec:update} (updating a hologram when the ions move, and
 the refinement flaw on unevenly spaced chains) was added, with one paragraph in Section~\ref{sec:refine}, three
